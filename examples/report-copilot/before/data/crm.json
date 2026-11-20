@@ -1,0 +1,10 @@
+{
+  "source": "CRM closed-won deals, 1 Nov 2026",
+  "currency": "INR",
+  "rows": [
+    { "month": "2026-09", "region": "East", "closedWon": 1018000 },
+    { "month": "2026-10", "region": "South", "closedWon": 1846000 },
+    { "month": "2026-10", "region": "North", "closedWon": 2042000 }
+  ],
+  "note": "CRM counts a deal in the month it is signed; billing counts it when invoiced."
+}

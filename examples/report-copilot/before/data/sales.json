@@ -1,0 +1,22 @@
+{
+  "company": "Brightleaf Home (demo data)",
+  "currency": "INR",
+  "source": "billing system export, 1 Nov 2026",
+  "rows": [
+    { "month": "2026-07", "region": "North", "revenue": 1840000, "orders": 412 },
+    { "month": "2026-07", "region": "South", "revenue": 1560000, "orders": 371 },
+    { "month": "2026-07", "region": "East", "revenue": 990000, "orders": 240 },
+    { "month": "2026-07", "region": "West", "revenue": 1210000, "orders": 298 },
+    { "month": "2026-08", "region": "North", "revenue": 1905000, "orders": 431 },
+    { "month": "2026-08", "region": "South", "revenue": 1498000, "orders": 362 },
+    { "month": "2026-08", "region": "East", "revenue": 1032000, "orders": 251 },
+    { "month": "2026-08", "region": "West", "revenue": 1187000, "orders": 290 },
+    { "month": "2026-09", "region": "North", "revenue": 1978000, "orders": 447 },
+    { "month": "2026-09", "region": "South", "revenue": 1611000, "orders": 380 },
+    { "month": "2026-09", "region": "West", "revenue": 1264000, "orders": 305 },
+    { "month": "2026-10", "region": "North", "revenue": 2042000, "orders": 460 },
+    { "month": "2026-10", "region": "South", "revenue": 1702000, "orders": 398 },
+    { "month": "2026-10", "region": "East", "revenue": 1101000, "orders": 263 },
+    { "month": "2026-10", "region": "West", "revenue": 1290000, "orders": 311 }
+  ]
+}
