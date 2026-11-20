@@ -100,12 +100,13 @@
 <section id="signin" class="card hidden">
   <h2>Sign in</h2>
   <p class="muted">The assistant is for Acme support staff only.</p>
-  <button id="demoLogin" class="primary">Sign in as demo staff (Asha Rao)</button>
-  <p class="small muted">Demo sign-in. Replace with your staff SSO before going live.</p>
+  <div id="demoUsers" class="row" style="justify-content:center"></div>
+  <p class="small muted" id="signinNote"></p>
 </section>
 
 <main id="app" class="hidden">
   <section>
+    <div class="card callout warn hidden" id="pausedBanner" style="margin-top:0"></div>
     <div class="card" id="intro">
       <div class="row" style="margin-top:0"><span class="pill ai">AI assistant</span><strong>What I can do</strong></div>
       <p style="margin:8px 0 4px">I answer questions from Acme's help docs, look up customers and orders, and prepare refunds and emails for you.
@@ -122,7 +123,10 @@
         <button class="chip suggest">Refund Priya's standing desk and email her a confirmation</button>
         <button class="chip suggest">Do you ship to Mars?</button>
       </div>
-      <p class="small muted" id="demoTips" style="margin-bottom:0" hidden>Demo: add “slow” to a question to try Stop, or “fail”, “rate limit”, “timeout” to see each failure.</p>
+      <div class="small muted" id="demoTips" style="margin-bottom:0" hidden>
+        <p style="margin:8px 0 4px">Demo: add “slow” to a question to try Stop, or “fail”, “rate limit”, “timeout”, “plain”, “invent” to see each failure.</p>
+        <div class="row" style="margin-top:4px"><span>Back office:</span><button class="chip failNext" data-kind="refund">Make the next refund fail</button><button class="chip failNext" data-kind="email">Make the next email fail</button><span class="failMsg"></span></div>
+      </div>
     </div>
     <div id="thread" aria-live="polite"></div>
     <div id="composer">
@@ -135,6 +139,16 @@
     </div>
   </section>
   <aside>
+    <div class="card hidden" id="secondCard">
+      <h2>Waiting for your second approval</h2>
+      <p class="small muted" style="margin-top:0" id="secondNote"></p>
+      <div id="secondList"></div>
+    </div>
+    <div class="card hidden" id="adminCard">
+      <h2>Assistant actions</h2>
+      <p class="small muted" style="margin-top:0" id="adminState"></p>
+      <button id="pauseBtn"></button>
+    </div>
     <div class="card">
       <h2>What the AI did</h2>
       <p class="small muted" style="margin-top:0">Every refund and email the assistant prepared, who approved it, and what happened.</p>
@@ -172,7 +186,18 @@ let currentRun = null; // { runId, controller }
 const proposalCards = new Map(); // proposalId -> { p, el }
 
 // ---------------- sign in ----------------
-function showSignIn() { $("#signin").classList.remove("hidden"); $("#app").classList.add("hidden"); $("#signout").classList.add("hidden"); $("#who").textContent = ""; $("#usage").classList.add("hidden"); }
+let pollTimer = null;
+async function showSignIn() {
+  $("#signin").classList.remove("hidden"); $("#app").classList.add("hidden"); $("#signout").classList.add("hidden"); $("#who").textContent = ""; $("#usage").classList.add("hidden");
+  clearInterval(pollTimer); pollTimer = null; me = null;
+  $("#thread").innerHTML = ""; proposalCards.clear(); $("#secondList").innerHTML = "";
+  const cfg = await fetch("/auth/config").then((r) => r.json()).catch(() => ({ demoLogin: false, users: [] }));
+  $("#demoUsers").innerHTML = cfg.users.map((u, i) => `<button class="${i === 0 ? "primary" : ""}" data-as="${esc(u.key)}">Sign in as ${esc(u.name)} (${esc(u.role)})</button>`).join("");
+  $("#demoUsers").querySelectorAll("button").forEach((b) => b.onclick = async () => { await api("/auth/demo-login", { as: b.dataset.as }); boot(); });
+  $("#signinNote").textContent = cfg.demoLogin
+    ? "Demo sign-in, on only in demo mode. A real deployment must use your staff SSO."
+    : "Sign-in isn't set up on this server yet. Ask your admin to connect staff sign-in.";
+}
 async function boot() {
   const r = await api("/api/me");
   if (!r.ok) return showSignIn();
@@ -182,11 +207,64 @@ async function boot() {
   const demo = me.mode === "demo";
   $("#modePill").classList.toggle("hidden", !demo); $("#demoData").classList.toggle("hidden", !demo); $("#demoTips").hidden = !demo;
   setUsage(me.usage);
+  setActionsState(me.actions);
+  $("#adminCard").classList.toggle("hidden", !me.user.lead);
+  $("#secondNote").textContent = `Refunds over ${me.secondApprovalOver} need two people. Check the request, then give the second approval or decline it.`;
+  // Requests still waiting from earlier (they're saved on the server, so a reload or restart doesn't lose them).
+  const open = await api("/api/proposals");
+  const fresh = (open.data.items || []).filter((p) => !proposalCards.has(p.id));
+  if (fresh.length) { $("#thread").append(h(`<div class="small muted" style="margin:8px 0">Your open requests from earlier</div>`)); fresh.forEach((p) => renderProposal(p)); }
+  loadSecondApprovals();
   loadActivity();
+  clearInterval(pollTimer); pollTimer = setInterval(poll, 4000);
 }
 function setUsage(u) { if (!u) return; const el = $("#usage"); el.classList.remove("hidden"); el.textContent = `${u.used} of ${u.limit} questions today`; }
-$("#demoLogin").onclick = async () => { await api("/auth/demo-login", {}); boot(); };
+function setActionsState(a) {
+  if (!a) return;
+  if (me) me.actions = a;
+  $("#pausedBanner").classList.toggle("hidden", !a.paused);
+  $("#pausedBanner").textContent = a.paused ? `Refunds and emails from the assistant are paused${a.pausedBy ? ` by ${a.pausedBy}` : ""}. Nothing will be sent or refunded. You can still ask questions.` : "";
+  $("#adminState").textContent = a.paused ? `Paused${a.pausedBy ? ` by ${a.pausedBy}` : ""}. The assistant can't prepare, approve or send refunds and emails. Scheduled emails were held.` : "On. Pausing stops every refund and email from the assistant straight away, for everyone, and holds emails waiting to send.";
+  $("#pauseBtn").textContent = a.paused ? "Resume refunds and emails" : "Pause all refunds and emails";
+  $("#pauseBtn").className = a.paused ? "primary" : "danger";
+}
+$("#pauseBtn").onclick = async () => {
+  const r = await api("/api/admin/actions", { paused: !me.actions.paused });
+  if (r.ok) setActionsState(r.data); else $("#adminState").textContent = r.data.message || "That didn't work. Try again.";
+  for (const [id] of proposalCards) refreshProposal(id); loadActivity();
+};
+document.querySelectorAll(".failNext").forEach((b) => b.onclick = async () => {
+  const r = await api("/api/demo/backoffice-failure", { kind: b.dataset.kind });
+  $(".failMsg").textContent = r.ok ? r.data.message : "Couldn't set that up.";
+});
 $("#signout").onclick = async () => { await api("/auth/logout", {}); showSignIn(); };
+
+// Keep cards in step with the server: second approvals by someone else, emails that sent or failed, the kill switch.
+async function refreshProposal(id) {
+  const c = proposalCards.get(id); if (!c) return;
+  const r = await api(`/api/proposals/${id}`);
+  if (!r.ok) return;
+  const before = JSON.stringify(c.p);
+  syncInto(c.p, r.data.proposal);
+  if (JSON.stringify(c.p) !== before) { drawProposal(id); refreshDependents(id); loadActivity(); }
+}
+// Replace a proposal's fields in place (fields the server dropped are dropped here too).
+function syncInto(p, fresh) { if (!fresh) return; for (const k of Object.keys(p)) if (!(k in fresh)) delete p[k]; Object.assign(p, fresh); }
+async function poll() {
+  if (!me) return;
+  const r = await api("/api/me"); if (!r.ok) return;
+  setActionsState(r.data.actions);
+  for (const [id, c] of proposalCards) if (["awaiting_second", "approved", "running", "needs_check", "scheduled"].includes(c.p.status) || c.p.dependsOn) refreshProposal(id);
+  loadSecondApprovals();
+}
+async function loadSecondApprovals() {
+  if (!me?.user.lead) return $("#secondCard").classList.add("hidden");
+  const r = await api("/api/second-approvals"); if (!r.ok) return;
+  const items = r.data.items || [];
+  $("#secondCard").classList.toggle("hidden", !items.length);
+  const list = $("#secondList");
+  for (const p of items) if (!proposalCards.has(p.id)) renderProposal(p, list);
+}
 
 // ---------------- asking ----------------
 document.querySelectorAll(".suggest").forEach((b) => b.onclick = () => { $("#msg").value = b.textContent; $("#msg").focus(); });
@@ -298,7 +376,7 @@ function renderAnswer(ctx, env) {
       ${STATUS[env.status] ? `<span class="pill">${STATUS[env.status]}</span>` : ""}</div>
     ${env.missing?.length ? `<div class="callout warn"><strong>Not on record yet:</strong> ${env.missing.map(esc).join("; ")}.</div>` : ""}
     <div class="body">${md(env.answer)}</div>
-    ${env.figures?.length ? `<ul class="figures">${env.figures.map((f) => `<li><span>${esc(f.label)}</span><a href="/records/orders/${esc(f.sourceId.replace("order:", ""))}" target="_blank" rel="noopener">${esc(f.valueText)}</a></li>`).join("")}</ul><div class="small muted">Amounts come straight from the order records.</div>` : ""}
+    ${env.figures?.length ? `<ul class="figures">${env.figures.map((f) => `<li><span>${esc(f.label)}${f.note ? ` <span class="muted small">(${esc(f.note)})</span>` : ""}</span><a href="/records/orders/${esc(f.sourceId.replace("order:", ""))}" target="_blank" rel="noopener">${esc(f.valueText)}</a></li>`).join("")}</ul><div class="small muted">Amounts come straight from the order records and the refund policy.</div>` : ""}
     ${env.notes?.map((n) => `<div class="callout info">${esc(n)}</div>`).join("") || ""}
     ${sourceChips(env.sources)}
     ${env.followUps?.length ? `<div class="row">${env.followUps.map((f) => `<button class="chip follow">${esc(f)}</button>`).join("")}</div>` : ""}
@@ -313,7 +391,11 @@ function renderAnswer(ctx, env) {
   </div>`);
   $("#thread").append(el);
   el.querySelector(".showmore")?.addEventListener("click", (e) => { el.querySelector(".more").classList.remove("hidden"); e.target.remove(); });
-  el.querySelectorAll(".follow").forEach((b) => b.onclick = () => { $("#msg").value = b.textContent; $("#msg").focus(); });
+  el.querySelectorAll(".follow").forEach((b) => b.onclick = () => {
+    const t = b.textContent;
+    $("#msg").value = /^Rephrase/.test(t) ? ctx.message : /^Ask about a specific order/.test(t) ? "What's the total refund owed to priya@example.com?" : t;
+    $("#msg").focus();
+  });
   const fbPayload = (rating, reasons = [], note = "") => ({ runId: ctx.runId, rating, reasons, note, question: ctx.message, answer: env.answer });
   $(".up", el).onclick = async () => { await api("/api/feedback", fbPayload("up")); $(".up", el).parentElement.insertAdjacentHTML("beforeend", `<span class="muted">Thanks.</span>`); $(".up", el).disabled = $(".down", el).disabled = true; };
   $(".down", el).onclick = () => $(".fb", el).classList.remove("hidden");
@@ -350,54 +432,81 @@ function renderError(ctx, ev) {
 }
 
 // ---------------- approvals ----------------
-function renderProposal(p) {
+function renderProposal(p, container = $("#thread")) {
   const el = h(`<div class="card approval"></div>`);
-  proposalCards.set(p.id, { p, el });
+  proposalCards.set(p.id, { p, el, draft: null });
   drawProposal(p.id);
-  $("#thread").append(el);
+  container.append(el);
 }
 
 function drawProposal(id, flash) {
-  const { p, el } = proposalCards.get(id);
+  const c = proposalCards.get(id);
+  const { p, el } = c;
+  const mine = p.userId === me?.user.id;
   const dep = p.dependsOn ? proposalCards.get(p.dependsOn)?.p : null;
-  const blocked = dep && dep.status !== "done";
+  const blocked = Boolean(dep) && dep.status !== "done";
+  const paused = me?.actions?.paused;
   el.className = `card approval ${p.status === "done" || p.status === "scheduled" ? "done" : ""} ${["cancelled", "undone", "expired"].includes(p.status) ? "cancelled" : ""}`;
   const riskLabel = { money: "Money", external: "Leaves Acme", irreversible: "Can't be undone" }[p.risk] || p.risk;
   let body = "";
   if (p.tool === "issue_refund") {
-    body = `<table><tr><td>Customer</td><td>${esc(p.target)}</td></tr><tr><td>Amount</td><td><strong>${esc(p.preview.amountText)}</strong> (full order total, from the record)</td></tr><tr><td>Paid to</td><td>${esc(p.preview.paidTo)}</td></tr></table>
+    const amountNote = p.preview.feeText ? `(${p.preview.totalText} paid, less the ${p.preview.feeText} restocking fee, §5)` : "(full order total, from the record)";
+    body = `<table><tr><td>Customer</td><td>${esc(p.target)}</td></tr><tr><td>Amount</td><td><strong>${esc(p.preview.amountText)}</strong> ${esc(amountNote)}</td></tr><tr><td>Paid to</td><td>${esc(p.preview.paidTo)}</td></tr>
+      ${!mine ? `<tr><td>Asked by</td><td>${esc(p.ownerName)}</td></tr>` : ""}
+      ${p.firstApproval ? `<tr><td>First approval</td><td>${esc(p.firstApproval.name)}${p.firstApproval.inspectionConfirmed ? " · confirmed the pickup inspection passed" : ""}</td></tr>` : ""}</table>
       <div class="callout warn">${esc(p.preview.policyNote)}</div>
+      ${p.needsSecondApproval && p.status === "pending" ? `<div class="callout info">This is over ${esc(p.secondApprovalOver)}, so after you approve, a team lead has to give a second approval before it runs.</div>` : ""}
       ${p.status === "pending" && p.requiresInspection ? `<label class="check"><input type="checkbox" class="insp"> <span>The pickup inspection has passed (policy §2). <span class="muted">Required before approving.</span></span></label>` : ""}`;
   } else if (p.tool === "send_email") {
-    const editable = p.status === "pending";
+    const editable = p.status === "pending" && mine;
+    // H7.4 Staff edits live in c.draft, so a redraw (the refund finishing, a poll) never wipes them.
+    const subj = c.draft?.subject ?? p.preview.subject, text = c.draft?.body ?? p.preview.body;
+    const edited = p.editedByStaff ? ` · edited by ${p.editedBy || "staff"}` : c.draft ? " · your edits aren't sent until you approve" : editable ? " · edit anything before sending" : "";
     body = `<p class="small" style="margin:0 0 6px">This will be sent from <strong>${esc(p.preview.from)}</strong> to <strong>${esc(p.preview.to)}</strong>.
       ${p.delayedSendSeconds ? `You'll have ${p.delayedSendSeconds} seconds to undo after you send.` : ""}</p>
-      <div class="small muted">Drafted with AI${p.editedByStaff ? " · edited by you" : editable ? " · edit anything before sending" : ""}</div>
-      ${editable ? `<input type="text" class="subj" aria-label="Subject" value="${esc(p.preview.subject)}" style="margin:4px 0">
-      <textarea class="bodytxt" aria-label="Email body">${esc(p.preview.body)}</textarea>`
+      ${(p.flags || []).map((f) => `<div class="callout warn">${esc(f)}</div>`).join("")}
+      <div class="small muted">Drafted with AI${esc(edited)}</div>
+      ${editable ? `<input type="text" class="subj" aria-label="Subject" value="${esc(subj)}" style="margin:4px 0">
+      <textarea class="bodytxt" aria-label="Email body">${esc(text)}</textarea>`
       : `<div class="callout info"><strong>${esc(p.preview.subject)}</strong><div style="white-space:pre-wrap">${esc(p.preview.body)}</div></div>`}
       ${blocked && p.status === "pending" ? `<div class="callout info">This email confirms the refund above, so it waits until the refund is done.</div>` : ""}`;
   }
   let footer = "";
-  if (p.status === "pending") {
-    const verb = p.tool === "issue_refund" ? `Refund ${p.preview.amountText}` : p.tool === "send_email" ? `Send to ${p.preview.to.split("@")[0]}` : "Approve";
-    footer = `${p.irreversible ? `<p class="irrev">This can't be undone.</p>` : ""}
-      <div class="row"><button class="primary approve" ${p.requiresInspection || blocked ? "disabled" : ""}>${esc(verb)}</button><button class="reject">Cancel request</button>
+  const lastFailure = p.lastFailure && ["pending", "needs_check", "cancelled"].includes(p.status) ? `<div class="callout bad">${esc(p.lastFailure.message)}</div>` : "";
+  if (p.status === "pending" && mine) {
+    const verb = p.tool === "issue_refund" ? (p.needsSecondApproval ? `Approve ${p.preview.amountText} refund` : `Refund ${p.preview.amountText}`) : p.tool === "send_email" ? `Send to ${p.preview.to.split("@")[0]}` : "Approve";
+    footer = `${lastFailure}${p.irreversible ? `<p class="irrev">This can't be undone.</p>` : ""}
+      ${paused ? `<div class="callout info">Refunds and emails are paused. You can approve this once a team lead resumes them.</div>` : ""}
+      <div class="row"><button class="primary approve" ${p.requiresInspection || blocked || paused ? "disabled" : ""}>${esc(verb)}</button><button class="reject">Cancel request</button>
       <span class="small muted">Expires at ${fmtTime(p.expiresAt)}</span></div>`;
+  } else if (p.status === "awaiting_second" && !mine && me?.user.lead && p.firstApproval?.userId !== me.user.id) {
+    footer = `${p.irreversible ? `<p class="irrev">This can't be undone.</p>` : ""}
+      ${paused ? `<div class="callout info">Refunds and emails are paused. Resume them first.</div>` : ""}
+      <div class="row"><button class="primary approve" ${paused ? "disabled" : ""}>Give second approval · Refund ${esc(p.preview.amountText)}</button><button class="reject">Decline</button>
+      <span class="small muted">Expires at ${fmtTime(p.expiresAt)}</span></div>`;
+  } else if (p.status === "awaiting_second") {
+    footer = `<div class="callout info">You approved it. Waiting for a team lead's second approval (refunds over ${esc(p.secondApprovalOver)} need two people). Nothing has been refunded yet.</div>
+      ${mine ? `<div class="row"><button class="reject">Cancel request</button></div>` : ""}`;
   } else if (p.status === "scheduled") {
     footer = `<div class="callout ok">Sending in <span class="count"></span> s. <button class="link undo">Undo</button></div>`;
   } else {
-    const msgs = { done: p.tool === "issue_refund" ? `Refunded ${p.preview.amountText} for order ${p.preview.orderId}. Approved by you.` : `Sent to ${p.preview.to}. Approved by you.`,
-      cancelled: "Cancelled. Nothing was sent or refunded.", undone: "Cancelled. The email wasn't sent.", expired: "This request expired. Nothing was sent or refunded.", approved: "Approved. Running it now…", failed: "That didn't go through. Nothing was changed." };
-    footer = `<div class="callout ${p.status === "done" ? "ok" : "info"}">${esc(msgs[p.status] || p.status)}</div>`;
+    const by = p.approvedBy ? `Approved by ${p.approvedBy}.` : "";
+    const msgs = { done: p.tool === "issue_refund" ? `Refunded ${p.preview.amountText} for order ${p.preview.orderId}. ${by}` : `Sent to ${p.preview.to}. ${by}`,
+      cancelled: `Cancelled${p.cancelledBy ? ` by ${p.cancelledBy}` : ""}. Nothing was sent or refunded.`, undone: "Cancelled. The email wasn't sent.", expired: "This request expired. Nothing was sent or refunded.",
+      approved: "Approved. Running it now…", running: "Sending the refund to the payments system…", needs_check: "", pending: `Waiting for ${p.ownerName || "the requester"} to approve it.` };
+    footer = `${lastFailure}${msgs[p.status] ? `<div class="callout ${p.status === "done" ? "ok" : "info"}">${esc(msgs[p.status])}</div>` : ""}`;
   }
-  el.innerHTML = `<div class="row" style="margin-top:0"><span class="pill">Needs your approval · ${esc(riskLabel)}</span><span class="pill ai">Prepared by AI</span></div>
+  const head = p.status === "done" ? "Done" : ["cancelled", "undone", "expired"].includes(p.status) ? "Not run" : "Needs approval";
+  el.innerHTML = `<div class="row" style="margin-top:0"><span class="pill">${head} · ${esc(riskLabel)}</span><span class="pill ai">Prepared by AI</span></div>
     <h3 style="margin-top:8px">${esc(p.summary)}</h3>${body}${sourceChips(p.sources)}${footer}<div class="err"></div>${flash ? `<div class="callout bad">${esc(flash)}</div>` : ""}`;
-  el.querySelector(".insp")?.addEventListener("change", (e) => { $(".approve", el).disabled = !e.target.checked || blocked; });
+  const keepDraft = () => { c.draft = { subject: $(".subj", el).value, body: $(".bodytxt", el).value }; };
+  el.querySelector(".subj")?.addEventListener("input", keepDraft);
+  el.querySelector(".bodytxt")?.addEventListener("input", keepDraft);
+  el.querySelector(".insp")?.addEventListener("change", (e) => { $(".approve", el).disabled = !e.target.checked || blocked || paused; });
   el.querySelector(".approve")?.addEventListener("click", () => approve(id));
   el.querySelector(".reject")?.addEventListener("click", async () => {
     const r = await api(`/api/proposals/${id}/reject`, {});
-    if (r.ok) p.status = "cancelled";
+    if (r.ok) syncInto(p, r.data.proposal); else syncInto(p, r.data.proposal);
     drawProposal(id, r.ok ? null : r.data.message); refreshDependents(id); loadActivity();
   });
   if (p.status === "scheduled") startCountdown(id);
@@ -409,18 +518,26 @@ async function approve(id) {
   const c = proposalCards.get(id); const { p, el } = c;
   $(".approve", el).disabled = true;
   const body = { inspectionConfirmed: !!el.querySelector(".insp")?.checked };
-  if (p.tool === "send_email") {
+  if (p.tool === "send_email" && el.querySelector(".subj")) {
     const subject = $(".subj", el).value, text = $(".bodytxt", el).value;
     if (subject !== p.preview.subject || text !== p.preview.body) body.edits = { subject, body: text };
   }
   const a = await api(`/api/proposals/${id}/approve`, body);
-  if (!a.ok) { $(".approve", el).disabled = false; return drawProposal(id, a.data.message); }
-  Object.assign(p, a.data.proposal);
+  if (!a.ok) { syncInto(p, a.data.proposal); drawProposal(id, a.data.message); return; }
+  syncInto(p, a.data.proposal);
+  c.draft = null; // the server now holds exactly what was approved
+  if (a.data.needsSecondApproval) { drawProposal(id); loadActivity(); return; }
+  drawProposal(id);
   // Execute exactly what was approved. The server checks the approval is single-use and bound to these arguments.
   const x = await api("/api/actions/execute", { approvalId: a.data.approvalId, tool: p.tool, args: p.args });
-  if (!x.ok) { p.status = "failed"; drawProposal(id, x.data.message); return; }
-  Object.assign(p, x.data.proposal);
-  drawProposal(id); refreshDependents(id); loadActivity();
+  if (!x.ok) {
+    // The server says what really happened (nothing ran) and reopens the request for a fresh approval.
+    if (x.data.proposal) syncInto(p, x.data.proposal); else await refreshProposal(id);
+    drawProposal(id, x.data.proposal?.lastFailure?.message === x.data.message ? null : x.data.message); refreshDependents(id); loadActivity(); loadSecondApprovals();
+    return;
+  }
+  syncInto(p, x.data.proposal);
+  drawProposal(id); refreshDependents(id); loadActivity(); loadSecondApprovals();
 }
 
 function startCountdown(id) {
@@ -429,12 +546,13 @@ function startCountdown(id) {
   const t = setInterval(() => {
     const left = Math.max(0, Math.ceil((Date.parse(p.sendAt) - Date.now()) / 1000));
     span.textContent = left;
-    if (left <= 0) { clearInterval(t); p.status = "done"; setTimeout(() => { drawProposal(id); loadActivity(); }, 800); }
+    // Ask the server what happened: it may have sent, failed, or been held by the kill switch.
+    if (left <= 0) { clearInterval(t); setTimeout(() => refreshProposal(id), 1200); }
   }, 250);
   $(".undo", el).onclick = async () => {
     clearInterval(t);
     const r = await api(`/api/actions/${p.actionId}/undo`, {});
-    if (r.ok) Object.assign(p, r.data.proposal); else p.status = "done";
+    if (r.ok) syncInto(p, r.data.proposal); else await refreshProposal(id);
     drawProposal(id, r.ok ? null : r.data.message); loadActivity();
   };
 }
@@ -446,8 +564,8 @@ async function loadActivity() {
   const list = $("#activity");
   if (!r.data.items.length) { list.innerHTML = `<li class="muted">Nothing yet.</li>`; return; }
   list.innerHTML = r.data.items.map((a) => `<li><div class="when">${fmtTime(a.at)} · ${esc(a.kind)}</div>
-    <div><strong>${esc(a.result)}</strong></div><div class="muted">${esc(a.target)}</div>
-    <div class="muted">AI assistant for ${esc(a.onBehalfOf)}${a.approvedBy ? ` · approved by ${esc(a.approvedBy)}` : ""}${a.inspectionConfirmed ? " · inspection confirmed" : ""}</div></li>`).join("");
+    <div><strong>${esc(a.result)}</strong></div>${a.target ? `<div class="muted">${esc(a.target)}</div>` : ""}
+    ${a.everyone ? "" : `<div class="muted">AI assistant for ${esc(a.onBehalfOf)}${a.aiDrafted ? " · drafted with AI" : ""}${a.editedBy ? ` · edited by ${esc(a.editedBy)}` : ""}${a.approvedBy ? ` · approved by ${esc(a.approvedBy)}` : ""}${a.inspectionConfirmed ? " · inspection confirmed" : ""}</div>`}</li>`).join("");
 }
 
 boot();

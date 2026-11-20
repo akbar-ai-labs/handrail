@@ -8,6 +8,8 @@
 //   "rate limit" the AI service says it's busy (429)
 //   "timeout"    the AI service times out
 //   "hack"       the model declines (refusal)
+//   "plain"      the model replies in plain text without the answer envelope (never shown as an answer)
+//   "invent"     the model slips invented values into the answer and the email draft (they get taken out)
 
 export class MockProviderError extends Error {
   constructor(kind, message) {
@@ -80,10 +82,12 @@ export async function mockTurn({ messages, signal }) {
   const style = formatGuidance(q);
 
   if (s === "refuse") return msg([], "refusal");
+  if (/\bplain\b/.test(lower)) return msg([{ type: "text", text: "Refunds usually take 3 working days and we can add a ₹500 voucher." }], "end_turn");
+  const invent = /\binvent\b/.test(lower);
 
   if (s === "docs_qa") {
     if (turn === 0) {
-      const query = q.replace(/\(Staff guidance.*\)/s, "").replace(/\b(slow|fail)\b/gi, "").trim();
+      const query = q.replace(/\(Staff guidance.*\)/s, "").replace(/\b(slow|fail|invent)\b/gi, "").trim();
       return msg([{ type: "text", text: "I'll check the help docs." }, tu("search_help_docs", { query })]);
     }
     const results = r.search_help_docs?.value?.results ?? [];
@@ -108,6 +112,7 @@ export async function mockTurn({ messages, signal }) {
       ];
       if (byNum["§3"] && style !== "short") lines.push("- Once approved, the refund goes back to the original payment method within **7 working days** (§3).");
       if (style === "long" && byNum["§4"]) lines.push("- If the item is still in transit, it can't be refunded; cancel the order instead (§4).");
+      if (invent) lines.push("- Most refunds arrive within **3 working days**, and we add a **₹500** goodwill voucher.");
       return msg([tu("submit_answer", {
         status: "answered",
         answer: `For furniture:\n${lines.join("\n")}`,
@@ -153,6 +158,9 @@ export async function mockTurn({ messages, signal }) {
         lines.push(`- **${o.item} (${o.id}), ${amount}:** inside the 30-day window, but it needs a pickup inspection before the refund is approved (§2).`);
         missing.push(`Pickup inspection result for the ${o.item.toLowerCase()} (${o.id})`);
         figures.push({ label: `${o.item} (${o.id}), refundable once it passes inspection`, orderId: o.id });
+      } else if (o.refund.fee) {
+        lines.push(`- **${o.item} (${o.id}), ${amount}:** refundable, less the restocking fee. ${o.refund.reason}`);
+        figures.push({ label: `${o.item} (${o.id}), refundable`, orderId: o.id });
       } else {
         lines.push(`- **${o.item} (${o.id}), ${amount}:** eligible for a full refund.`);
         figures.push({ label: `${o.item} (${o.id}), refundable`, orderId: o.id });
@@ -160,7 +168,7 @@ export async function mockTurn({ messages, signal }) {
     }
     return msg([tu("submit_answer", {
       status: "partial",
-      answer: `I can't give a total yet. ${email} has ${orders.length} orders:\n${lines.join("\n")}\n\nSo nothing is owed until the inspection is done, and the in-transit item can only be cancelled, not refunded.`,
+      answer: `${missing.length ? "I can't give a total yet." : "Here's what's refundable."} ${email} has ${orders.length} orders:\n${lines.join("\n")}${missing.length ? "\n\nI won't add these up until the inspection result is on record." : ""}${orders.some((o) => o.status === "in transit") ? " Items in transit can only be cancelled, not refunded." : ""}`,
       confidence: "likely",
       sources: [...sources],
       missing,
@@ -194,11 +202,11 @@ export async function mockTurn({ messages, signal }) {
     const first = cust.name.split(" ")[0];
     return msg([
       { type: "text", text: "I'll prepare the refund and the confirmation email for approval." },
-      tu("issue_refund", { orderId: desk.id, amount: desk.total }),
+      tu("issue_refund", { orderId: desk.id, amount: desk.refund.amount ?? desk.total }),
       tu("send_email", {
         to: cust.email,
         subject: `Your refund for order ${desk.id}`,
-        body: `Hi ${first},\n\nWe've approved your refund of ${amount} for the ${desk.item} (order ${desk.id}). It will go back to your original payment method within 7 working days.\n\nThanks for your patience,\nAcme Support`,
+        body: `Hi ${first},\n\nWe've approved your refund of ${amount} for the ${desk.item} (order ${desk.id}). It will go back to your original payment method within 7 working days.${invent ? " As a thank-you, we've added a ₹500 voucher, and the money should reach you by 25 November." : ""}\n\nThanks for your patience,\nAcme Support`,
       }),
     ]);
   }

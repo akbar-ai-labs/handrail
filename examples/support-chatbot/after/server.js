@@ -5,18 +5,26 @@ import { fileURLToPath } from "node:url";
 import { runAssistant, USE_MOCK, BUDGET } from "./agent.js";
 import { renderDocHtml } from "./knowledge.js";
 import {
-  approveProposal, rejectProposal, executeApproved, undoScheduled, readActivity, getProposal,
-  publicProposal, ActionError, orderById, rupees,
+  approveProposal, rejectProposal, executeApproved, undoScheduled, readActivity, getProposal, canView,
+  publicProposal, ActionError, orderById, rupees, listOpenProposals, listSecondApprovals,
+  actionsStatus, setActionsPaused, SECOND_APPROVAL_OVER_RUPEES,
 } from "./actions.js";
+import { simulateFailure } from "./tools.js";
 
 const app = express();
 app.use(express.json({ limit: "32kb" }));
 
 // ---------------------------------------------------------------------------
-// Demo sign-in. A hard-coded demo staff user, held in an httpOnly session cookie.
-// Replace with your real staff SSO before shipping. /api/* is closed without it.
+// DEMO-ONLY sign-in. Two hard-coded staff users, held in an httpOnly session cookie.
+// It is switched on only in demo mode (MOCK_AI=1) or with DEMO_LOGIN=1, and must never be used in
+// production: put your staff SSO in front of this app and set req.user from it instead.
+// /api/* is closed without a session.
 // ---------------------------------------------------------------------------
-const DEMO_STAFF = { id: "staff_demo_1", name: "Asha Rao", role: "Support agent" };
+const DEMO_LOGIN = USE_MOCK || process.env.DEMO_LOGIN === "1";
+const DEMO_STAFF = {
+  asha: { id: "staff_demo_1", name: "Asha Rao", role: "Support agent", lead: false },
+  vikram: { id: "staff_demo_2", name: "Vikram Iyer", role: "Team lead", lead: true },
+};
 const sessions = new Map(); // token -> user
 
 function cookie(req, name) {
@@ -33,11 +41,17 @@ function requireStaff(req, res, next) {
   next();
 }
 
+app.get("/auth/config", (req, res) => {
+  res.json({ demoLogin: DEMO_LOGIN, users: DEMO_LOGIN ? Object.entries(DEMO_STAFF).map(([key, u]) => ({ key, name: u.name, role: u.role })) : [] });
+});
 app.post("/auth/demo-login", (req, res) => {
+  if (!DEMO_LOGIN) return res.status(404).json({ error: "not_available", message: "Demo sign-in is off on this server. Sign in with your staff account." });
+  const user = DEMO_STAFF[String(req.body?.as ?? "asha")];
+  if (!user) return res.status(400).json({ error: "unknown_user", message: "There's no demo user with that name." });
   const token = randomUUID();
-  sessions.set(token, DEMO_STAFF);
+  sessions.set(token, user);
   res.setHeader("Set-Cookie", `acme_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`);
-  res.json({ user: DEMO_STAFF });
+  res.json({ user });
 });
 app.post("/auth/logout", (req, res) => {
   sessions.delete(cookie(req, "acme_session"));
@@ -56,7 +70,10 @@ const usageKey = (u) => `${u.id}|${new Date().toISOString().slice(0, 10)}`;
 const usageOf = (u) => ({ used: usage.get(usageKey(u)) ?? 0, limit: DAILY_LIMIT, resets: "midnight UTC" });
 
 app.get("/api/me", (req, res) => {
-  res.json({ user: req.user, usage: usageOf(req.user), mode: USE_MOCK ? "demo" : "live", budget: BUDGET });
+  res.json({
+    user: req.user, usage: usageOf(req.user), mode: USE_MOCK ? "demo" : "live", budget: BUDGET,
+    actions: actionsStatus(), secondApprovalOver: rupees(SECOND_APPROVAL_OVER_RUPEES),
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -105,14 +122,16 @@ app.post("/api/runs/:id/cancel", (req, res) => {
 // Approvals. The browser approves, then executes with the single-use approval (H4.2, H4.4)
 // ---------------------------------------------------------------------------
 const sendActionError = (res, err) => {
-  if (err instanceof ActionError) return res.status(err.status).json({ error: err.code, message: err.message });
+  if (err instanceof ActionError) return res.status(err.status).json({ error: err.code, message: err.message, proposal: err.proposal });
   console.error("[action failed]", err);
   return res.status(500).json({ error: "action_failed", message: "That didn't work, and nothing was changed. Try again, or do it in the back office." });
 };
 
+app.get("/api/proposals", (req, res) => res.json({ items: listOpenProposals(req.user) }));
+app.get("/api/second-approvals", (req, res) => res.json({ items: listSecondApprovals(req.user) }));
 app.get("/api/proposals/:id", (req, res) => {
   const p = getProposal(req.params.id);
-  if (!p || p.userId !== req.user.id) return res.status(404).json({ error: "not_found", message: "I couldn't find that request." });
+  if (!canView(p, req.user)) return res.status(404).json({ error: "not_found", message: "I couldn't find that request." });
   res.json({ proposal: publicProposal(p) });
 });
 app.post("/api/proposals/:id/approve", async (req, res) => {
@@ -143,7 +162,25 @@ app.post("/api/actions/:id/undo", (req, res) => {
     sendActionError(res, err);
   }
 });
-app.get("/api/activity", (req, res) => res.json({ items: readActivity(req.user.id) }));
+app.get("/api/activity", (req, res) => res.json({ items: readActivity(req.user) }));
+
+// Kill switch: a team lead pauses or resumes every refund and email from the assistant (handrail-agent §7).
+// ACTIONS_PAUSED=1 starts the server paused.
+app.post("/api/admin/actions", (req, res) => {
+  try {
+    res.json(setActionsPaused(req.body?.paused === true, req.user));
+  } catch (err) {
+    sendActionError(res, err);
+  }
+});
+
+// Demo only: make the fake back office fail the next refund or email, to see the honest failure and retry.
+app.post("/api/demo/backoffice-failure", (req, res) => {
+  if (!USE_MOCK) return res.status(404).json({ error: "not_available", message: "Only available in demo mode." });
+  const kind = req.body?.kind === "email" ? "email" : "refund";
+  simulateFailure(kind);
+  res.json({ ok: true, message: `The next ${kind} will fail in the back office.` });
+});
 
 // ---------------------------------------------------------------------------
 // Feedback with a reason, stored where the team reads it (H7.2)
@@ -164,6 +201,8 @@ app.post("/api/feedback", (req, res) => {
   res.json({ ok: true });
 });
 
+app.use("/api", (req, res) => res.status(404).json({ error: "not_found", message: "There's nothing here." }));
+
 // ---------------------------------------------------------------------------
 // Sources open at the exact place (H1.1, H1.2)
 // ---------------------------------------------------------------------------
@@ -182,14 +221,25 @@ app.get("/records/orders/:id", async (req, res) => {
 <style>body{font:16px/1.6 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;color:#1f2933}td{padding:6px 14px 6px 0}td:first-child{color:#52606d}</style>
 <p style="color:#52606d">Order record</p><h1>Order ${esc(o.id)}</h1><table>
 <tr><td>Customer</td><td>${esc(c.name)} &lt;${esc(c.email)}&gt;</td></tr><tr><td>Item</td><td>${esc(o.item)}</td></tr>
+<tr><td>Category</td><td>${esc(o.category)}${o.opened === undefined ? "" : o.opened ? " · opened" : " · unopened"}</td></tr>
 <tr><td>Total</td><td>${esc(rupees(o.total))}</td></tr><tr><td>Status</td><td>${esc(o.status)}</td></tr>
 <tr><td>Delivered on</td><td>${esc(o.deliveredOn)}</td></tr></table>`);
 });
 
 app.use(express.static(fileURLToPath(new URL("./public/", import.meta.url))));
 
+// No raw errors or stack traces reach anyone (H6.4). The detail stays in the server log.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err?.type === "entity.parse.failed") return res.status(400).json({ error: "bad_request", message: "That request wasn't readable. Reload the page and try again." });
+  if (err?.type === "entity.too.large") return res.status(413).json({ error: "too_large", message: "That's too long. Shorten it and try again." });
+  console.error("[server error]", err);
+  res.status(500).json({ error: "server_error", message: "Something on our side went wrong. Nothing was changed. Try again." });
+});
+
 const port = Number(process.env.PORT ?? 3000);
 app.listen(port, () => {
   console.log(`Acme support assistant on http://localhost:${port} (${USE_MOCK ? "DEMO: offline mock model, no API key used" : "live: Anthropic API"})`);
+  if (DEMO_LOGIN) console.warn("DEMO SIGN-IN IS ON. Anyone who can reach this server can sign in as staff. Never use it in production.");
   if (!USE_MOCK && !process.env.ANTHROPIC_API_KEY) console.warn("ANTHROPIC_API_KEY is not set. Use `npm run demo` to run offline.");
 });
