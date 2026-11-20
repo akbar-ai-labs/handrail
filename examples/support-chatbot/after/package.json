@@ -7,7 +7,7 @@
     "start": "node server.js",
     "demo": "node demo.js",
     "demo:reset": "node demo.js --reset",
-    "test": "node --test test/h21.test.mjs test/actions.test.mjs"
+    "test": "node --test test/h21.test.mjs test/audit-h.test.mjs test/actions.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.11.0",

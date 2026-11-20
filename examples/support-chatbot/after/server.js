@@ -21,6 +21,10 @@ app.use(express.json({ limit: "32kb" }));
 // /api/* is closed without a session.
 // ---------------------------------------------------------------------------
 const DEMO_LOGIN = USE_MOCK || process.env.DEMO_LOGIN === "1";
+if (DEMO_LOGIN && process.env.NODE_ENV === "production") {
+  console.error("Refusing to start: demo sign-in (MOCK_AI=1 or DEMO_LOGIN=1) is on and NODE_ENV is production. Put your staff SSO in front of this app instead.");
+  process.exit(1);
+}
 const DEMO_STAFF = {
   asha: { id: "staff_demo_1", name: "Asha Rao", role: "Support agent", lead: false },
   vikram: { id: "staff_demo_2", name: "Vikram Iyer", role: "Team lead", lead: true },

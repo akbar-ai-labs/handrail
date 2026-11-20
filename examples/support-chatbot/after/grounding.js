@@ -109,11 +109,19 @@ const ORDINALS =
   /\b(?:third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth)\b|\b(?:by|on|before|until|till|from|after)\s+(?:the\s+)?(?:first|second)\b/gi;
 const MONTHS = /\b(?:January|February|March|April|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b/g;
 const WEEKDAYS = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?\b/gi;
-const RELATIVE = /\b(?:tomorrow|yesterday|tonight|overnight|fortnight|weekend|noon|midnight|midday|o'clock|same[\s-]day|(?:next|this|last)\s+(?:week|month|year)|end\s+of\s+(?:the\s+)?(?:day|week|month|year)|(?:by|before|until)\s+today)\b/gi;
+const RELATIVE = /\b(?:tomorrow|yesterday|tonight|overnight|fortnight|weekend|noon|midnight|midday|o'clock|same[\s-]day|(?:next|this|last)\s+(?:week|month|year)|end\s+of\s+(?:the\s+)?(?:day|week|month|year|business)|(?:by|before|until)\s+today|eod|eob|cob|eom|eoy|asap|month[\s-]end|year[\s-]end|week[\s-]end|quarter[\s-]end|close\s+of\s+business|within\s+the\s+hour|right\s+away|immediately|instantly)\b/gi;
+// Festivals and holidays are dates ("before Diwali").
+const HOLIDAYS = /\b(?:diwali|deepavali|holi|eid|ramzan|ramadan|christmas|xmas|easter|new\s+year|pongal|onam|dussehra|dasara|navratri|ganesh\s+chaturthi|raksha\s+bandhan|rakhi|lohri|baisakhi|independence\s+day|republic\s+day|black\s+friday|boxing\s+day|thanksgiving)\b/gi;
+// Roman numerals and slang amounts ("a fee of xv", "a grand back", "500 bucks").
+const ROMAN = /\b(?:ii|iii|iv|vi|vii|viii|ix|xi|xii|xiii|xiv|xv|xvi|xvii|xviii|xix|xx|xxx|xl|lx|xc|cd|dc|cm|mm)\b/gi;
+const SLANG_AMOUNTS = /\b(?:a\s+grand|grand\s+back|grands|bucks?|quid|k\s+back|paisa|paise|rupaiy?e|rupaye|rupiya|sau|hazaar|hazar|paanch|das|bees|pachaas)\b/gi;
+// Outcomes and fee claims stated in the model's own words. The record's status and the server's figures say these.
+export const OUTCOME_CLAIMS =
+  /\b(?:(?:has|have|had|was|were|been|is|are|got|already)\s+(?:already\s+|now\s+|just\s+|been\s+)*(?:refunded|credited|reimbursed|paid\s+back|processed|issued|returned\s+to)|(?:money|refund|amount|payment)\s+(?:is|are|has\s+been)\s+(?:on\s+(?:its|the)\s+way|sent|already\s+(?:done|complete|through))|on\s+(?:its|the)\s+way\s+(?:back|to)|no\s+(?:restocking\s+)?(?:fee|fees|deduction|deductions|charge|charges)|nothing\s+(?:is\s+|will\s+be\s+)?(?:kept|deducted|withheld|charged)|(?:no|without)\s+(?:an?\s+)?inspection|everything\s+(?:she|he|they|you)\s+paid|all\s+(?:of\s+)?(?:her|his|their|your)\s+money)\b/gi;
 const VAGUE_PERIOD = /\b(?:a|an|few|couple\s+of|several|some)\s+(?:more\s+)?(?:days?|weeks?|months?|hours?|minutes?|years?)\b/gi;
 // Things a customer could have ordered. In the model's own words these are a guess ("for your sofa"): use the item slot.
 export const ITEM_WORDS =
-  /\b(?:desks?|sofas?|couch(?:es)?|chairs?|tables?|bookshel(?:f|ves)|shel(?:f|ves)|beds?|mattress(?:es)?|wardrobes?|cabinets?|lamps?|headphones?|earphones?|earbuds?|speakers?|phones?|laptops?|tablets?|tvs?|televisions?|cameras?|watch(?:es)?|monitors?|keyboards?)\b/gi;
+  /\b(?:desks?|sofas?|couch(?:es)?|settees?|recliners?|ottomans?|stools?|benches|bench|futons?|chairs?|armchairs?|tables?|bookshel(?:f|ves)|shel(?:f|ves)|bookcases?|beds?|bunks?|cots?|mattress(?:es)?|pillows?|wardrobes?|almirahs?|cabinets?|cupboards?|dressers?|drawers?|sideboards?|consoles?|rugs?|carpets?|curtains?|blinds?|mirrors?|lamps?|heaters?|coolers?|fridges?|refrigerators?|ovens?|microwaves?|kettles?|mixers?|blenders?|headphones?|headsets?|earphones?|earbuds?|speakers?|soundbars?|phones?|smartphones?|laptops?|tablets?|ipads?|tvs?|televisions?|projectors?|cameras?|watch(?:es)?|smartwatch(?:es)?|monitors?|keyboards?|mice|mouse|printers?|routers?|consoles?|chargers?|cables?|bags?|backpacks?|shoes?|jackets?)\b/gi;
 // Lower-case or one-word names give themselves away by where they sit ("rahul from our team", "hi priya").
 const NOT_NAMES = new Set("we you they someone somebody anyone everyone our the a an this that it he she team staff support courier customer customers there all again everybody nobody i me us them".split(" "));
 const NAME_CONTEXTS = [
@@ -121,6 +129,8 @@ const NAME_CONTEXTS = [
   /([\p{L}][\p{L}\p{M}'’-]*)\s+(?:from|at)\s+(?:our|the|acme)\b/giu,
   /([\p{L}][\p{L}\p{M}'’-]*)\s+will\s+(?:collect|call|contact|pick|visit|reach|email|arrange|be\s+in\s+touch|come)\b/giu,
   /\b(?:ask|contact|call|tell|speak\s+to|talk\s+to|cc|copy)\s+([\p{L}][\p{L}\p{M}'’-]*)/giu,
+  /\b(?:passed|handed|forwarded|sent|escalated|assigned|given|routed)\s+(?:it\s+|this\s+|the\s+\p{L}+\s+)?(?:on\s+|over\s+)?to\s+([\p{L}][\p{L}\p{M}'’-]*)/giu,
+  /\b(?:with|to|from|by)\s+([\p{L}][\p{L}\p{M}-]*)['’]s\s+(?:team|desk|group|department|manager|office)\b/giu,
 ];
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -144,16 +154,20 @@ export function rawValueProblems(words, { clauseNumbers = new Set(), staffText =
     });
   };
   // Email addresses: only ones the staff member typed (answers). Drafts get none: the recipient comes from the record.
-  take(/[^\s@()<>,;:"']+@[^\s@()<>,;:"']+\.[\p{L}]{2,}/gu, "email address", (m) => staff.includes(m.toLowerCase()));
+  // "The staff member typed it" means the exact token: "A-104" is not "A-1042", "riya@…" is not "priya@…".
+  const staffToken = (m) => staff.length > 0 && new RegExp(`(?<![\\p{L}\\p{N}@._+-])${escRe(m.toLowerCase())}(?![\\p{L}\\p{N}@-]|\\.[\\p{L}\\p{N}])`, "u").test(staff);
+  take(/[^\s@()<>,;:"']+@[^\s@()<>,;:"']+\.[\p{L}]{2,}/gu, "email address", (m) => staffToken(m));
   // Known record values retyped instead of slotted.
   for (const f of known) {
     const v = String(f.value ?? "").trim();
-    if (v.length < 2 || staff.includes(v.toLowerCase())) continue;
+    if (v.length < 2 || staffToken(v)) continue;
     const kind = { item: "item name", id: "order number", name: "name", email: "email address" }[f.type] ?? f.type;
     take(new RegExp(`(?<![\\p{L}\\p{N}-])${escRe(v)}(?![\\p{L}\\p{N}-])`, "giu"), `${kind} (use {{${f.id}}})`);
   }
   // Order ids the staff member typed may be repeated in answers.
-  take(/\b[A-Z]{1,4}-\p{N}+/gu, "order number", (m) => staff.includes(m.toLowerCase()));
+  take(/\b[A-Za-z]{1,4}-\p{N}+/gu, "order number", (m) => staffToken(m));
+  // Claims about what happened or what's owed: these come from the record (status, figures), never from prose.
+  take(OUTCOME_CLAIMS, "a claim about a refund or fee (show the record's status or a figure instead)");
   take(/§\s?([0-9]+)(?!\p{N})/gu, "policy clause", (m, [n]) => clauseNumbers.has(Number(n)));
   t = t.replace(/^(\s*)[0-9]{1,2}[.)](?=\s)/gm, "$1"); // list numbering (ASCII only)
   take(/(?:₹|\$|€|£|\bRs\.?|\bINR)\s?\p{N}[\p{N},]*(?:\.\p{N}+)?/giu, "amount");
@@ -171,6 +185,9 @@ export function rawValueProblems(words, { clauseNumbers = new Set(), staffText =
   take(MONTHS, "date");
   take(WEEKDAYS, "date");
   take(RELATIVE, "date or time");
+  take(HOLIDAYS, "date (a holiday)");
+  take(ROMAN, "number (roman numeral)");
+  take(SLANG_AMOUNTS, "amount in words");
   take(VAGUE_PERIOD, "time period");
   take(ITEM_WORDS, "item name (use the item slot)", (m) => staffSaid(m));
   for (const re of NAME_CONTEXTS) {

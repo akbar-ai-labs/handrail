@@ -288,7 +288,9 @@ async function finalizeEnvelope(raw, ctx) {
   const problems = [
     ...pieces.flatMap((p) => rawValueProblems(p.words, opts)),
     ...valueSlotProblems(proseUsed, ctx.facts),
-    ...scopeProblems(proseUsed, { ownerOf: (o) => ctx.orderOwner.get(o) }),
+    // One record per answer: the text and the figures shown with it count together (the per-order list is
+    // built by the server and is the one place several orders may appear).
+    ...scopeProblems([...proseUsed, ...figureIds.filter((id) => ctx.facts.has(id))], { ownerOf: (o) => ctx.orderOwner.get(o) }),
   ];
   const listed = orderList.filter((id) => ctx.seenOrderIds.has(id));
   if (listed.length !== orderList.length) console.warn(`[run ${ctx.runId}] orderList: dropped orders not looked up`, orderList.filter((id) => !listed.includes(id)));
@@ -338,6 +340,9 @@ async function finalizeEnvelope(raw, ctx) {
   // H2.4 Show the §1 vs §5 conflict whenever the answer touches refunds of opened electronics: an order it
   // applies to (in the text, figures or list), a citation of §5, or the words of the question or answer.
   const touched = new Set([...used].map((id) => recordOf(id)).filter((r) => r?.kind === "order").map((r) => r.id));
+  // An order is also touched when its id appears in the question, the answer, or a cited source.
+  const textOfRun = `${ctx.staffText} ${answer.text} ${env.missing.join(" ")} ${[...bySource.keys()].join(" ")}`.toUpperCase();
+  for (const orderId of ctx.conflicts.keys()) if (new RegExp(`(?<![A-Z0-9-])${orderId}(?![0-9])`).test(textOfRun)) touched.add(orderId);
   for (const [orderId, c] of ctx.conflicts) if (touched.has(orderId)) env.conflicts.push(c);
   if (!env.conflicts.length)
     env.conflicts.push(...conflictsTouchedBy({ text: `${ctx.staffText} ${answer.text} ${env.missing.join(" ")}`, sourceIds: new Set(bySource.keys()), feeRule: ctx.choices.feeRule }));
@@ -351,6 +356,17 @@ async function finalizeEnvelope(raw, ctx) {
       answer: "I couldn't link my answer to a help doc or order record, so I'm not showing it. I only answer from Acme's docs and records.",
       followUps: ["Rephrase the question", "Ask about a specific order"],
     });
+  } else if (env.sources.length === 0) {
+    // H1.1, H1.3 "Not found", "needs you" and "can't help" with nothing behind them: the server says it,
+    // in its own words. The model's prose isn't shown, because with no source it can only be general knowledge.
+    console.warn(`[run ${ctx.runId}] ${env.status} with no sources; server wording shown`);
+    const SERVER_WORDS = {
+      not_found: "I couldn't find anything about that in Acme's help docs or order records, so I can't answer it here.",
+      needs_input: "I need a bit more before I can answer.",
+      refused: "I can't help with that here. I can answer questions about Acme's help docs and orders, and prepare refunds and emails for you to approve.",
+    };
+    Object.assign(env, { answer: SERVER_WORDS[env.status], figures: [], orders: [], conflicts: [], confidence: "unsure" });
+    if (env.status === "needs_input" && env.missing.length === 0) env.missing = ["Which customer or order this is about"];
   }
   if (!env.answer) {
     env.status = "not_found";

@@ -126,10 +126,18 @@ function recoverAfterRestart() {
 // ---------------------------------------------------------------------------
 // Records and the facts built from them (the only source of values)
 // ---------------------------------------------------------------------------
+// Exact matches only: the full email, the full name, or every word of the query being a whole word of the
+// name ("Priya", "Sharma", "priya sharma"). "a" or "Pri" finds nobody, so a question about one person can't
+// quietly return another person's record.
 export function findCustomer({ query }) {
-  const q = String(query ?? "").trim().toLowerCase();
-  if (!q) return [];
-  return CUSTOMERS.filter((c) => c.name.toLowerCase().includes(q) || c.email === q);
+  const q = String(query ?? "").normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+  if (q.length < 2) return [];
+  const words = q.split(" ");
+  return CUSTOMERS.filter((c) => {
+    if (c.email.toLowerCase() === q || c.name.toLowerCase() === q) return true;
+    const nameWords = c.name.toLowerCase().split(/\s+/);
+    return words.every((w) => nameWords.includes(w));
+  });
 }
 
 export async function ordersOf(customer) {
