@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 import * as backOffice from "./tools.js";
 import { clauseSource, clauseById, ALL_CLAUSES } from "./knowledge.js";
 import { FactStore, fillSlots, problemsForModel, describeProblems, GAP_MARKER, rupees } from "./grounding.js";
-import { EMAIL_TEMPLATES, TEMPLATE_IDS, shortPartProblems, templateText, heldBody } from "./emails.js";
+import { EMAIL_TEMPLATES, TEMPLATE_IDS, shortPartProblems, templateText, heldBody, withAiLine } from "./emails.js";
 
 export { rupees };
 
@@ -43,10 +43,7 @@ export const POLICY = {
 // staff member (a team lead) to approve before they run.
 // TODO(Acme): ₹25,000 is a demo value. Set your real approval limits.
 export const SECOND_APPROVAL_OVER_RUPEES = Number(process.env.SECOND_APPROVAL_OVER ?? 25000);
-// TODO(Acme): decide whether the customer's copy of an AI-drafted email should say so, for example
-// "This email was written with help from AI and checked by our support team." It's a business and
-// legal call, so the demo sends no disclosure; it records "drafted with AI" in the history and the back office.
-export const CUSTOMER_AI_DISCLOSURE = null;
+// H8.1: customer emails end with AI_LINE (emails.js), shown in the approval card and kept through staff edits.
 
 export const SENDER = "support@acme.example";
 const DEMO = process.env.MOCK_AI === "1";
@@ -349,6 +346,18 @@ function factsForTemplate(customer, order, choices) {
   return facts;
 }
 
+/** Split text into sentences (and lines), for comparing a staff edit with the AI draft. */
+const sentences = (s) => String(s ?? "").split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+
+/**
+ * The AI-drafted sentences that state something and that a staff edit kept word for word. Staff own the
+ * sentences they wrote or changed; the ones they kept are still the AI's and must still be true (E2).
+ */
+function keptClaims(p) {
+  const staff = new Set(sentences(`${p.args.subject}\n${p.args.body}`));
+  return (p.claims ?? []).filter((c) => staff.has(c));
+}
+
 /** What a template's precondition looks at, from the records and saved state. */
 function templateRecord(order, choices) {
   if (!order) return {};
@@ -367,9 +376,10 @@ function renderTemplate({ templateId, customer, order, greeting, closing, choice
   const facts = factsForTemplate(customer, order, choices);
   const t = templateText(templateId, { customerId: customer.id, orderId: order?.id, greeting, closing }, record);
   const fs = fillSlots(t.subject, facts, "draft");
-  if (fit === "held") return { fit, subject: fs.text, body: heldBody(order.id), used: fs.used, unknown: [], facts };
+  if (fit === "held") return { fit, subject: fs.text, body: heldBody(order.id), claims: [], used: fs.used, unknown: [], facts };
   const fb = fillSlots(t.body, facts, "draft");
-  return { fit, subject: fs.text, body: fb.text, used: [...new Set([...fs.used, ...fb.used])], unknown: [...fs.unknown, ...fb.unknown], facts };
+  const claims = sentences(fillSlots(t.claims, facts, "draft").text);
+  return { fit, subject: fs.text, body: fb.text, claims, used: [...new Set([...fs.used, ...fb.used])], unknown: [...fs.unknown, ...fb.unknown], facts };
 }
 
 /** Re-render a templated draft from today's records (E2 re-checked). */
@@ -392,6 +402,7 @@ async function releaseHeldDrafts(orderId) {
     const r = renderTemplate({ templateId: p.template.id, customer, order: found?.order, greeting: p.template.greeting, closing: p.template.closing, choices: p.template.choices });
     if (r.fit !== "ready") continue;
     p.held = false;
+    p.claims = r.claims;
     p.args = { ...p.args, subject: r.subject, body: r.body };
     p.argsHash = hashCall(p.tool, p.args);
     p.preview = { ...p.preview, subject: r.subject, body: r.body };
@@ -547,6 +558,7 @@ async function validateRiskyCall(tool, args, ctx) {
       args: { to: customer.email, subject: r.subject, body: r.body },
       template: { id: templateId, customerId: customer.id, orderId: order?.id, greeting, closing, choices: ctx.choices ?? {} },
       templateLabel: tpl.label,
+      claims: r.claims,
       held: r.fit === "held",
       summary: `Send this email to ${customer.name}?`,
       target: `${customer.name} <${customer.email}>`,
@@ -578,6 +590,7 @@ export async function createProposal(tool, rawArgs, ctx) {
     argsHash: hashCall(tool, v.args),
     template: v.template,
     templateLabel: v.templateLabel,
+    claims: v.claims,
     held: v.held || undefined,
     summary: v.summary,
     target: v.target,
@@ -612,7 +625,7 @@ export const getProposal = (id) => {
 };
 export const canView = (p, user) => Boolean(p && (p.userId === user.id || user.lead));
 export const publicProposal = (p) => {
-  const { argsHash, template, ...rest } = p;
+  const { argsHash, template, claims, ...rest } = p;
   // Live, server-computed: why this can't run yet (an email confirming a refund that isn't done).
   rest.blocked = p.confirmsRefundOf && ["pending", "approved"].includes(p.status) ? refundWait(p.confirmsRefundOf) ?? undefined : undefined;
   return rest;
@@ -717,12 +730,11 @@ export async function approveProposal(id, user, { edits, inspectionConfirmed } =
     if (edits) {
       // Staff are the source of their own values; their edits are trusted. A gap marker still blocks sending.
       const subject = String(edits.subject ?? p.args.subject).slice(0, 200);
-      const body = String(edits.body ?? p.args.body).slice(0, 5000);
+      const body = withAiLine(String(edits.body ?? p.args.body).slice(0, 5000));
       if (!subject.trim() || !body.trim()) throw new ActionError(422, "empty", "The email needs a subject and a body.", p);
       // Only the sentences staff added are read for a refund confirmation: the template's own sentences were
       // checked against the records already ("needs an inspection before a refund can be approved" confirms
       // nothing), and they stay checked until it's sent (staleReason).
-      const sentences = (s) => String(s).split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
       const drafted = new Set(p.template ? sentences(`${p.args.subject}\n${p.args.body}`) : []);
       const added = sentences(`${subject}\n${body}`).filter((x) => !drafted.has(x)).join("\n");
       if (!p.confirmsRefundOf && confirmsRefund(added)) {
@@ -748,15 +760,18 @@ export async function approveProposal(id, user, { edits, inspectionConfirmed } =
         p.argsHash = hashCall(p.tool, p.args);
         p.preview = { ...p.preview, subject: r.subject, body: r.body };
         p.values = valuesOf(r.used, r.facts);
+        p.claims = r.claims;
         p.held = false;
         save();
         throw new ActionError(409, "draft_updated", "I updated the draft with the latest values from the records. Check it, then send.", p);
       }
-      p.fitAtApproval = "ready";
     } else if (p.template) {
-      // Staff wrote or edited the text, so it's theirs. Still note whether the template fitted the records now,
-      // so a change to the records before it goes out holds it (see staleReason).
-      p.fitAtApproval = (await rerender(p)).fit;
+      // Staff own the sentences they wrote or changed. Sentences they kept from the AI draft are still the AI's:
+      // if the template no longer fits the records, those sentences may no longer be true (audit l).
+      const r = await rerender(p);
+      const kept = r.fit === "ready" ? [] : keptClaims(p);
+      if (kept.length)
+        throw new ActionError(409, "kept_sentence_not_true", `Your edit keeps sentences from the AI draft that the records no longer back (${r.fit === "held" ? "the refund it confirms isn't done" : r.fit}): “${kept.join(" ")}” Rewrite or delete them, then send. Nothing was sent.`, p);
     }
     if (GAP_MARKER.test(p.args.subject) || GAP_MARKER.test(p.args.body))
       throw new ActionError(422, "draft_has_gaps", "The draft still has gaps marked [[…]] where a value isn't on record. Fill them in or delete them, then send.", p);
@@ -899,8 +914,9 @@ async function staleReason(p) {
   const r = await rerender(p);
   const why = r.fit === "held" ? "the refund it confirms isn't done" : r.fit;
   if (p.editedByStaff) {
-    if (p.fitAtApproval === "ready" && r.fit !== "ready")
-      return { code: "template_no_longer_fits", message: `The records changed after you approved this email (${why}),` };
+    // Staff own the sentences they wrote or changed; any AI sentence they kept must still be backed by the records.
+    if (r.fit !== "ready" && keptClaims(p).length)
+      return { code: "template_no_longer_fits", message: `This email keeps sentences from the AI draft that the records no longer back (${why}),` };
     return null;
   }
   if (r.fit !== "ready") return { code: "template_no_longer_fits", message: `This email no longer fits the records (${why}),` };
@@ -931,8 +947,7 @@ async function sendScheduled(actionId, user, a) {
   }
   const meta = { draftedWith: "AI assistant", editedBy: p.editedBy ?? null, approvedBy: p.approvedBy, proposalId: p.id };
   try {
-    const body = CUSTOMER_AI_DISCLOSURE ? `${p.args.body}\n\n${CUSTOMER_AI_DISCLOSURE}` : p.args.body;
-    await backOffice.sendEmail({ ...p.args, body, meta, idempotencyKey: `email-${p.id}` });
+    await backOffice.sendEmail({ ...p.args, body: withAiLine(p.args.body), meta, idempotencyKey: `email-${p.id}` });
     p.status = "done";
     p.doneAt = new Date().toISOString();
     save();

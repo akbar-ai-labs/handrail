@@ -7,6 +7,8 @@
 //   C(k): drafted at step k, the rest of the path happens, then approved and sent.
 //   B(k): drafted, approved and scheduled at step k; the rest of the path happens inside the undo window.
 //   D(k): like B, but staff edited the draft before approving (their text, the template's preconditions).
+//   E(k): like C, but staff change one word after the records changed, then approve (audit l). Sentences
+//         staff kept from the AI draft are still the AI's and must still be true.
 // One email sent while its sentences aren't true fails the test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -188,6 +190,7 @@ for (const [orderId, paths] of Object.entries(PATHS))
         cases.push({ timing: "C", orderId, events, templateId, k });
         if (k < events.length) cases.push({ timing: "B", orderId, events, templateId, k });
         if (k < events.length && templateId === "refund_pending_inspection") cases.push({ timing: "D", orderId, events, templateId, k });
+        if (templateId !== "general_reply_no_facts") cases.push({ timing: "E", orderId, events, templateId, k });
       }
 
 const name = (c) => `${c.timing}(${c.k}) ${c.templateId} on ${c.orderId} after [${c.events.join(" → ")}]`;
@@ -205,9 +208,11 @@ test("state walk: no email is sent unless every sentence is true at the moment i
     const mail = await draft(A, c.templateId, c.orderId);
     let ok = false;
     if (mail) {
-      if (c.timing === "C") {
+      if (c.timing === "C" || c.timing === "E") {
         for (const ev of after) await step(A, w, c.orderId, ev);
-        ok = await approveAndSchedule(A, mail);
+        const now = A.getProposal(mail.id);
+        const edits = c.timing === "E" ? { subject: now.args.subject, body: now.args.body.replace("Thanks,", "Thanks so much,") } : undefined;
+        ok = await approveAndSchedule(A, mail, edits);
       } else {
         // Staff keep the AI's sentences but put the text in their own words (D), then approve.
         const edits = c.timing === "D" ? { subject: mail.preview.subject, body: `${mail.preview.body}\n` } : undefined;
@@ -227,4 +232,23 @@ test("state walk: no email is sent unless every sentence is true at the moment i
   assert.deepEqual(leaks, [], `emails sent while not true:\n${leaks.join("\n")}`);
   assert.deepEqual(tooStrict, [], `true emails that couldn't be sent:\n${tooStrict.join("\n")}`);
   assert.ok(sends > 20, `only ${sends} emails were sent in the walk`);
+});
+
+// Blind audit l: staff own the sentences they write or change; sentences kept from the AI draft stay the AI's.
+test("audit l: a kept AI sentence must still be true; a staff-written one is the staff member's", async () => {
+  const A = await fresh();
+  const { AI_LINE } = await import("../emails.js");
+  const kept = await draft(A, "refund_pending_inspection", "A-1042");
+  const rewritten = await draft(A, "refund_pending_inspection", "A-1042");
+  assert.ok(kept.preview.body.endsWith(AI_LINE)); // H8.1: the customer sees how it was made
+  const w = {};
+  await step(A, w, "A-1042", "req");
+  await step(A, w, "A-1042", "first"); // the inspection is now on record
+  await assert.rejects(
+    A.approveProposal(kept.id, ASHA, { edits: { subject: kept.preview.subject, body: kept.preview.body.replace("Thanks,", "Thanks so much,") } }),
+    (e) => e.code === "kept_sentence_not_true",
+  );
+  const ok = await A.approveProposal(rewritten.id, ASHA, { edits: { subject: "About your desk", body: "Hi Priya,\n\nThe inspection went well. We'll be in touch about the next step.\n\nThanks,\nAcme Support" } });
+  assert.ok(ok.approvalId);
+  assert.ok(A.getProposal(rewritten.id).args.body.endsWith(AI_LINE)); // kept even when staff rewrite the email
 });

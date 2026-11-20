@@ -53,8 +53,9 @@ export const EMAIL_TEMPLATES = {
     subject: "Your return request for order {{order.id}}",
     lines: [
       "Thanks for asking to return your {{order.item|lower}} (order {{order.id}}).",
+      // No "we'll contact you to arrange the pickup": nothing here books a pickup, so it would be a promise
+      // with no record behind it.
       "Under our refund policy, furniture over {{policy.inspection_threshold}} needs a pickup inspection before a refund can be approved (refund policy §2).",
-      "Our team will contact you to arrange the pickup.",
     ],
   },
   order_status: {
@@ -80,6 +81,11 @@ export const EMAIL_TEMPLATES = {
 export const TEMPLATE_IDS = Object.keys(EMAIL_TEMPLATES);
 
 const SIGNATURE = "Acme Support";
+// H8.1: every customer email says how it was made. It's true for every email here: the assistant drafted it
+// (or chose a blank for staff to write) and a staff member approved it before it was sent.
+export const AI_LINE = "This email was prepared with an AI assistant and approved by our support team.";
+/** The AI line is always the email's last line, even if a staff edit removed or moved it. */
+export const withAiLine = (body) => `${String(body).split(AI_LINE).join("").replace(/\s+$/, "")}\n\n${AI_LINE}`;
 const DEFAULT_GREETING = "Hi {{customer.first_name}},";
 const DEFAULT_CLOSING = "Thanks,";
 const MAX = { greeting: 40, closing: 100 };
@@ -181,8 +187,11 @@ export function templateText(templateId, { customerId, orderId, greeting, closin
   const c = pick(closing, "closing", DEFAULT_CLOSING);
   const ids = { customerId, orderId };
   return {
+    // The sentences that state something (subject and template lines, not greeting, closing or signature).
+    // If staff keep any of these in an edit, they must still be true when it's approved and sent.
+    claims: bindSlots(`${tpl.subject}\n${lines.join(" ")}`, ids),
     subject: bindSlots(tpl.subject, ids),
-    body: bindSlots(`${g}\n\n${lines.join(" ")}\n\n${c}\n${SIGNATURE}`, ids),
+    body: bindSlots(withAiLine(`${g}\n\n${lines.join(" ")}\n\n${c}\n${SIGNATURE}`), ids),
   };
 }
 

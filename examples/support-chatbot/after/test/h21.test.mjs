@@ -314,7 +314,7 @@ test("E1 every fact in an email comes from a server template; model text is igno
     submit({ answer: "Drafted." })]);
   const p = r.proposals[0];
   assert.equal(p.preview.subject, "An update on your order A-1042");
-  assert.equal(p.preview.body, "Hi Priya,\n\nHere's the latest on your order A-1042 (standing desk): it's delivered. It was delivered on 2 November 2026.\n\nKind regards,\nAcme Support");
+  assert.equal(p.preview.body, "Hi Priya,\n\nHere's the latest on your order A-1042 (standing desk): it's delivered. It was delivered on 2 November 2026.\n\nKind regards,\nAcme Support\n\nThis email was prepared with an AI assistant and approved by our support team.");
   blocked(r, "99,999");
   clearOpen();
   // Short parts that state no facts are fine.
