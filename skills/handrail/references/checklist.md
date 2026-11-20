@@ -65,10 +65,19 @@ Follow these exactly, so two audits of the same feature get the same score.
 
 | ID | Check | Points |
 |---|---|---|
-| H2.1 ⛔ | **No invented values.** Numbers, amounts, dates, IDs and names come from data, a calculation on complete inputs, or the user, never from the model's guess. This includes **values the model passes to tools** (a refund amount, a recipient, an order ID). When an input is missing, the answer says what is missing instead. **Met** needs values to come from the server (slots or IDs filled from records; see patterns.md "slot, don't scrub"). Scanning the model's text afterwards earns **partly** at most. | 4 |
+| H2.1 ⛔ | **No invented values.** Numbers, amounts, dates, IDs, recipients, names and item names that people or tools rely on come from records, from calculations the server does on complete inputs, or from the user, never from the model's guess. When an input is missing, the answer says what is missing instead. See the met / partly / missing rule below. | 4 |
 | H2.2 | Confidence is shown in words ("likely", "not sure", "not enough data"), not in false precision. Missing if no confidence is shown at all. | 2 |
 | H2.3 | "I don't know" is a real outcome: the model is told it may say so, and the UI shows it as an answer, not as an error. | 3 |
 | H2.4 | ◇ *If answers can draw on more than one source or clause:* when sources or clauses disagree (including two clauses of the same document), the conflict is shown and the user is asked which to trust. | 1 |
+
+**How to score H2.1** (objective, so audits agree):
+- **Met:** all of these hold.
+  1. Every value people or tools rely on is filled in by the server from records, via slots or ids. Tool arguments are ids, not values.
+  2. A text about one record can only use that record's facts, plus facts the server marks as shared, such as policy values.
+  3. If the feature sends messages that leave the product, they follow E1–E3 in `references/h21-tests.md`: server templates for every sentence that states a fact.
+  4. The attack tests in `references/h21-tests.md` pass, shown by automated tests or by a demonstration recorded in the audit. In answers shown only to staff, V9 (wrong words) may be handled by scanning, as long as every value is still slotted.
+- **Partly:** values come from slots or ids, but any of 2–4 is missing. Or the only protection is scanning the text afterwards.
+- **Missing:** values the model typed can reach people or tools.
 
 ## H3 · Show the steps (8)
 

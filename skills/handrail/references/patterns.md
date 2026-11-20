@@ -64,6 +64,36 @@ const filled = fillSlots(text, facts);          // unknown slot -> gap marker
 if (hasRawValues(stripFilled(filled))) retryOnceOrFallback();
 ```
 
+### Messages that leave the product: templates, not prose
+
+For emails, chat messages, posts and texts to customers, slots aren't enough. Free text can still say "for your sofa" or "twice what you paid". Use **server templates**:
+
+```ts
+const TEMPLATES = {
+  refund_confirmed: {
+    requires: (order) => order.refund.status === "done",          // E2: only when it's true
+    subject: "Your refund for {{order.item}} ({{order.id}})",
+    body: [
+      "{{greeting}}",                                               // model-written, scanned, no facts
+      "We've refunded {{order.refund.amount}} for your {{order.item}} to your original payment method.",
+      "It should reach you by {{order.refund.due_by}}.",
+      "{{closing}}",                                                // model-written, scanned, no facts
+    ],
+    facts: ["order.*"],                                             // E3: this order's facts only
+  },
+};
+// The model returns: { template: "refund_confirmed", orderId, greeting, closing }.
+// The server checks `requires`, fills the facts from records, and scans greeting and closing for values or promises.
+```
+
+- The model chooses the template and writes the greeting and closing only. People edit the draft in the approval card, and their edits are trusted.
+- With no fitting template, the AI drafts nothing and asks staff to write the message.
+- Add a template when a new kind of message is needed. Never fall back to free prose for facts.
+
+### The attack tests
+
+`references/h21-tests.md` lists the attacks H2.1 has to withstand. Turn them into automated tests with a test double that outputs each attack.
+
 **Check:** ask the model (or a test double) to include a value that isn't on record, a value from the wrong order, and a value in an odd format ("48h", "twelve"). None may reach the user or a tool.
 
 ## H1 · Show the source
