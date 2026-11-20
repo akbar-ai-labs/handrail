@@ -65,14 +65,14 @@ Follow these exactly, so two audits of the same feature get the same score.
 
 | ID | Check | Points |
 |---|---|---|
-| H2.1 ⛔ | **No invented values reach a tool or an outside person.** Amounts, dates, IDs, recipients, names and item names that a **tool** acts on, or that reach an **outside person** (a customer, the public, anyone outside the team running the product) with no reviewer in between, come from records, from calculations the server does on complete inputs, or from the user, never from the model's guess. See "How to score H2.1 and H2.5" below. | 4 |
+| H2.1 ⛔ | **No invented values reach a tool or an outside person.** Amounts, dates, IDs, recipients, names and item names that a **tool** acts on, or that reach an **outside person** (a customer, the public, anyone outside the team running the product), come from records, from calculations the server does on complete inputs, or from the user, never from the model's guess. See "How to score H2.1 and H2.5" below. | 4 |
 | H2.2 | Confidence is shown in words ("likely", "not sure", "not enough data"), not in false precision. Missing if no confidence is shown at all. | 2 |
 | H2.3 | "I don't know" is a real outcome: the model is told it may say so, and the UI shows it as an answer, not as an error. | 3 |
 | H2.4 | ◇ *If answers can draw on more than one source or clause:* when sources or clauses disagree (including two clauses of the same document), the conflict is shown and the user is asked which to trust. | 1 |
 | H2.5 | ◇ *If the AI writes answers that only the team running the product reads (staff, operators, analysts):* those answers contain no invented values either. Values come from slots; a reader sees the sources before acting on them. When an input is missing, the answer says what is missing instead. | 3 |
 
 **Which check covers which text.** Sort every place the model's words go:
-- **Floor (H2.1):** tool arguments; messages that leave the product (emails, chats, posts, texts, webhooks); chat answers shown straight to customers or the public. Here a wrong value does harm with no person in between.
+- **Floor (H2.1):** tool arguments; messages that leave the product (emails, chats, posts, texts, webhooks); chat answers shown straight to customers or the public. These are floor paths **even when a person approves them first**: approvers skim, and the person misled is outside the team.
 - **H2.5:** answers shown only to the team running the product, in a screen that shows the sources next to the answer. A person reads it before anything happens.
 - If you can't tell who reads an answer, it's an outside person: score it under H2.1.
 

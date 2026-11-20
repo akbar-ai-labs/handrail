@@ -74,19 +74,22 @@ const TEMPLATES = {
     requires: (order) => order.refund.status === "done",          // E2: only when it's true
     subject: "Your refund for {{order.item}} ({{order.id}})",
     body: [
-      "{{greeting}}",                                               // model-written, scanned, no facts
+      "{{greeting}}",                                               // picked from GREETINGS, a fixed server list
       "We've refunded {{order.refund.amount}} for your {{order.item}} to your original payment method.",
       "It should reach you by {{order.refund.due_by}}.",
-      "{{closing}}",                                                // model-written, scanned, no facts
+      "{{closing}}",                                                // picked from CLOSINGS, a fixed server list
     ],
     facts: ["order.*"],                                             // E3: this order's facts only
   },
 };
-// The model returns: { template: "refund_confirmed", orderId, greeting, closing }.
-// The server checks `requires`, fills the facts from records, and scans greeting and closing for values or promises.
+const GREETINGS = ["Hi {{customer.first_name}},", "Hello,"];
+const CLOSINGS = ["Thanks,", "Thanks for your patience,", "Kind regards,"];
+// The model returns: { template: "refund_confirmed", orderId, greeting, closing }, with greeting and closing
+// exactly one of the server's lines (an enum in the tool schema). The server checks `requires`, fills the facts
+// from records, and refuses any greeting or closing that isn't one of its lines.
 ```
 
-- The model chooses the template and writes the greeting and closing only. People edit the draft in the approval card, and their edits are trusted.
+- The model chooses the template and picks the greeting and closing from fixed lines. It writes no free text in the message: an allowed word can still be a name ("Hi Hope,"). People edit the draft in the approval card, and their edits are trusted.
 - With no fitting template, the AI drafts nothing and asks staff to write the message.
 - Add a template when a new kind of message is needed. Never fall back to free prose for facts.
 
