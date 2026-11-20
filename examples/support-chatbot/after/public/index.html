@@ -42,6 +42,12 @@
   .steps .needs_approval .ic::before { content: "⏸"; color: var(--warn); }
   .steps .failed .ic::before { content: "✕"; color: var(--bad); }
   .steps .stopped .ic::before { content: "■"; color: var(--muted); }
+  .steps .retried .ic::before { content: "↻"; color: var(--warn); }
+  .conflict .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+  .conflict .side { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--card); color: var(--ink); }
+  .conflict .side.applied { border-color: var(--warn); }
+  .values { font-size: 13px; margin: 6px 0; }
+  .fbitem { border-top: 1px solid var(--line); padding: 8px 0; font-size: 13px; }
   .steps .ms { color: var(--muted); font-size: 12px; margin-left: auto; }
   @keyframes pulse { 50% { opacity: .3; } }
   .runbar { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 6px; }
@@ -121,10 +127,12 @@
         <button class="chip suggest">What is your refund policy for furniture?</button>
         <button class="chip suggest">What's the total refund owed to priya@example.com?</button>
         <button class="chip suggest">Refund Priya's standing desk and email her a confirmation</button>
+        <button class="chip suggest">Refund Priya's headphones</button>
         <button class="chip suggest">Do you ship to Mars?</button>
       </div>
       <div class="small muted" id="demoTips" style="margin-bottom:0" hidden>
-        <p style="margin:8px 0 4px">Demo: add “slow” to a question to try Stop, or “fail”, “rate limit”, “timeout”, “plain”, “invent” to see each failure.</p>
+        <p style="margin:8px 0 4px">Demo: add “slow” to a question to try Stop, or “fail”, “rate limit”, “timeout”, “plain” to see each failure.
+          Add “invent”, “stubborn”, “oddformat”, “rahul”, “launder”, “wrongorder”, “foreign”, “unknownslot”, “emailfirst” or “emailonly” to watch the model try to slip values past the records.</p>
         <div class="row" style="margin-top:4px"><span>Back office:</span><button class="chip failNext" data-kind="refund">Make the next refund fail</button><button class="chip failNext" data-kind="email">Make the next email fail</button><span class="failMsg"></span></div>
       </div>
     </div>
@@ -148,6 +156,11 @@
       <h2>Assistant actions</h2>
       <p class="small muted" style="margin-top:0" id="adminState"></p>
       <button id="pauseBtn"></button>
+    </div>
+    <div class="card hidden" id="feedbackCard">
+      <h2>Feedback</h2>
+      <p class="small muted" style="margin-top:0">What staff said was wrong with the assistant's answers, newest first.</p>
+      <div id="feedbackList"><div class="muted small">Nothing yet.</div></div>
     </div>
     <div class="card">
       <h2>What the AI did</h2>
@@ -216,6 +229,7 @@ async function boot() {
   if (fresh.length) { $("#thread").append(h(`<div class="small muted" style="margin:8px 0">Your open requests from earlier</div>`)); fresh.forEach((p) => renderProposal(p)); }
   loadSecondApprovals();
   loadActivity();
+  loadFeedback();
   clearInterval(pollTimer); pollTimer = setInterval(poll, 4000);
 }
 function setUsage(u) { if (!u) return; const el = $("#usage"); el.classList.remove("hidden"); el.textContent = `${u.used} of ${u.limit} questions today`; }
@@ -254,8 +268,9 @@ async function poll() {
   if (!me) return;
   const r = await api("/api/me"); if (!r.ok) return;
   setActionsState(r.data.actions);
-  for (const [id, c] of proposalCards) if (["awaiting_second", "approved", "running", "needs_check", "scheduled"].includes(c.p.status) || c.p.dependsOn) refreshProposal(id);
+  for (const [id, c] of proposalCards) if (["pending", "awaiting_second", "approved", "running", "needs_check", "scheduled"].includes(c.p.status)) refreshProposal(id);
   loadSecondApprovals();
+  loadFeedback();
 }
 async function loadSecondApprovals() {
   if (!me?.user.lead) return $("#secondCard").classList.add("hidden");
@@ -286,7 +301,7 @@ async function stopRun() {
   currentRun.controller.abort();
 }
 
-async function ask(message, guidance) {
+async function ask(message, guidance, choices) {
   const thread = $("#thread");
   thread.append(h(`<div class="q"><div>${esc(message)}${guidance ? `<div class="small" style="opacity:.75">Guidance: ${esc(guidance)}</div>` : ""}</div></div>`));
   const runCard = h(`<div class="card run"><div class="small muted" style="margin-bottom:4px">Working on it</div><ol class="steps"></ol><div class="runbar"><span class="elapsed">0 s</span><span class="eta"></span></div></div>`);
@@ -303,10 +318,10 @@ async function ask(message, guidance) {
   currentRun = { runId: null, controller };
   setRunning(true);
   let finished = false;
-  const ctx = { message, guidance, runCard };
+  const ctx = { message, guidance, choices, runCard };
 
   try {
-    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, guidance }), signal: controller.signal });
+    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, guidance, choices }), signal: controller.signal });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) showSignIn();
@@ -351,13 +366,24 @@ function upsertStep(list, ev) {
   let li = list.querySelector(`[data-id="${ev.step.id}"]`);
   if (!li) { li = h(`<li data-id="${ev.step.id}"><span class="ic"></span><span class="lbl"></span><span class="ms"></span></li>`); list.append(li); }
   li.className = ev.step.state;
-  $(".lbl", li).textContent = ev.step.label + (ev.step.state === "needs_approval" ? " · waiting for you" : "") + (ev.step.state === "failed" && ev.step.detail ? ` · ${ev.step.detail}` : "");
+  $(".lbl", li).textContent = ev.step.label + (ev.step.state === "needs_approval" ? " · waiting for you" : "") + (["failed", "retried"].includes(ev.step.state) && ev.step.detail ? ` · ${ev.step.detail}` : "");
   $(".ms", li).textContent = ev.step.ms != null ? `${(ev.step.ms / 1000).toFixed(1)} s` : "";
 }
 
 // ---------------- answers ----------------
 const CONF = { high: ["Sure", "conf-high"], likely: ["Likely", "conf-likely"], unsure: ["Not sure", "conf-unsure"] };
 const STATUS = { partial: "Partial answer", not_found: "Not in the docs", needs_input: "Needs you", refused: "Can't help" };
+
+// H2.4 Two clauses disagree: show both side by side and ask which to use. The choice goes to the server,
+// which recalculates the amounts; the model never picks.
+function conflictBlock(c) {
+  const side = (x) => `<div class="side ${c.applied === x.rule ? "applied" : ""}"><a href="${esc(x.source.url)}" target="_blank" rel="noopener"><strong>${esc(x.source.title)} · ${esc(x.source.locator)}</strong></a>
+    <div>${esc(x.says)}</div>${x.amountText ? `<div>Refund: <strong>${esc(x.amountText)}</strong></div>` : ""}${c.applied === x.rule ? `<div class="small">${c.chosenByStaff ? "Used, as you chose" : "Used now (the more specific rule)"}</div>` : ""}</div>`;
+  const label = (x) => x.rule === "s1" ? "Use §1: full refund" : "Use §5: restocking fee";
+  return `<div class="callout warn conflict"><strong>The policy disagrees with itself:</strong> ${esc(c.about)}.
+    <div class="sides">${c.sides.map(side).join("")}</div>
+    <div class="row" style="margin-top:4px"><span>Which one should I use?</span>${c.sides.map((x) => `<button class="chip pick" data-rule="${esc(x.rule)}" aria-pressed="${c.applied === x.rule && c.chosenByStaff ? "true" : "false"}">${esc(label(x))}</button>`).join("")}</div></div>`;
+}
 
 function sourceChips(sources) {
   if (!sources?.length) return "";
@@ -373,10 +399,11 @@ function renderAnswer(ctx, env) {
   const el = h(`<div class="card answer">
     <div class="top"><span class="pill ai">AI answer</span>
       ${isNotFound ? "" : `<span class="pill ${confCls}">${confText}</span>`}
-      ${STATUS[env.status] ? `<span class="pill">${STATUS[env.status]}</span>` : ""}</div>
+      ${env.fallback ? `<span class="pill">Couldn't check it</span>` : STATUS[env.status] ? `<span class="pill">${STATUS[env.status]}</span>` : ""}</div>
     ${env.missing?.length ? `<div class="callout warn"><strong>Not on record yet:</strong> ${env.missing.map(esc).join("; ")}.</div>` : ""}
     <div class="body">${md(env.answer)}</div>
-    ${env.figures?.length ? `<ul class="figures">${env.figures.map((f) => `<li><span>${esc(f.label)}${f.note ? ` <span class="muted small">(${esc(f.note)})</span>` : ""}</span><a href="/records/orders/${esc(f.sourceId.replace("order:", ""))}" target="_blank" rel="noopener">${esc(f.valueText)}</a></li>`).join("")}</ul><div class="small muted">Amounts come straight from the order records and the refund policy.</div>` : ""}
+    ${env.figures?.length ? `<ul class="figures">${env.figures.map((f) => `<li><span>${esc(f.label)}${f.note ? ` <span class="muted small">(${esc(f.note)})</span>` : ""}</span><a href="${esc(f.url || "#")}" target="_blank" rel="noopener">${esc(f.valueText)}</a></li>`).join("")}</ul><div class="small muted">Amounts come straight from the order records and the refund policy.</div>` : ""}
+    ${env.conflicts?.map(conflictBlock).join("") || ""}
     ${env.notes?.map((n) => `<div class="callout info">${esc(n)}</div>`).join("") || ""}
     ${sourceChips(env.sources)}
     ${env.followUps?.length ? `<div class="row">${env.followUps.map((f) => `<button class="chip follow">${esc(f)}</button>`).join("")}</div>` : ""}
@@ -393,9 +420,10 @@ function renderAnswer(ctx, env) {
   el.querySelector(".showmore")?.addEventListener("click", (e) => { el.querySelector(".more").classList.remove("hidden"); e.target.remove(); });
   el.querySelectorAll(".follow").forEach((b) => b.onclick = () => {
     const t = b.textContent;
-    $("#msg").value = /^Rephrase/.test(t) ? ctx.message : /^Ask about a specific order/.test(t) ? "What's the total refund owed to priya@example.com?" : t;
+    $("#msg").value = /^(Rephrase|Ask again)/.test(t) ? ctx.message : /^(Ask about a specific order|Look up a customer)/.test(t) ? "What's the total refund owed to priya@example.com?" : t;
     $("#msg").focus();
   });
+  el.querySelectorAll(".pick").forEach((b) => b.onclick = () => !currentRun && ask(ctx.message, ctx.guidance, { feeRule: b.dataset.rule }));
   const fbPayload = (rating, reasons = [], note = "") => ({ runId: ctx.runId, rating, reasons, note, question: ctx.message, answer: env.answer });
   $(".up", el).onclick = async () => { await api("/api/feedback", fbPayload("up")); $(".up", el).parentElement.insertAdjacentHTML("beforeend", `<span class="muted">Thanks.</span>`); $(".up", el).disabled = $(".down", el).disabled = true; };
   $(".down", el).onclick = () => $(".fb", el).classList.remove("hidden");
@@ -404,12 +432,13 @@ function renderAnswer(ctx, env) {
   $(".sendfb", el).onclick = async () => {
     const reasons = [...el.querySelectorAll(".reason[aria-pressed=true]")].map((b) => b.textContent);
     const r = await api("/api/feedback", fbPayload("down", reasons, $(".fb textarea", el).value));
+    loadFeedback();
     $(".fb", el).innerHTML = r.ok ? `<div class="callout ok">Thanks. This helps us fix it.</div>` : `<div class="callout bad">Couldn't save that. Try again in a moment.</div>`;
     $(".up", el).disabled = $(".down", el).disabled = true;
   };
-  el.querySelectorAll(".redo").forEach((b) => b.onclick = () => !currentRun && ask(ctx.message, b.textContent));
+  el.querySelectorAll(".redo").forEach((b) => b.onclick = () => !currentRun && ask(ctx.message, b.textContent, ctx.choices));
   $(".redoCustom", el).onclick = () => { $(".retry", el).classList.remove("hidden"); $(".retry input", el).focus(); };
-  $(".retry", el).onsubmit = (e) => { e.preventDefault(); const g = $(".retry input", el).value.trim(); if (g && !currentRun) ask(ctx.message, g); };
+  $(".retry", el).onsubmit = (e) => { e.preventDefault(); const g = $(".retry input", el).value.trim(); if (g && !currentRun) ask(ctx.message, g, ctx.choices); };
   el.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
@@ -422,7 +451,7 @@ function renderError(ctx, ev) {
   $("#thread").append(el);
   el.querySelectorAll(".nx").forEach((b) => b.onclick = () => {
     const t = b.textContent;
-    if (/^Try again/.test(t)) return !currentRun && ask(ctx.message, ctx.guidance);
+    if (/^Try again/.test(t)) return !currentRun && ask(ctx.message, ctx.guidance, ctx.choices);
     if (/^Ask about a refund/.test(t)) { $("#msg").value = "What is your refund policy for furniture?"; return $("#msg").focus(); }
     if (/^Look up an order/.test(t)) { $("#msg").value = "What's the total refund owed to priya@example.com?"; return $("#msg").focus(); }
     if (/smaller|Split/.test(t)) { $("#msg").value = ctx.message; return $("#msg").focus(); }
@@ -443,18 +472,18 @@ function drawProposal(id, flash) {
   const c = proposalCards.get(id);
   const { p, el } = c;
   const mine = p.userId === me?.user.id;
-  const dep = p.dependsOn ? proposalCards.get(p.dependsOn)?.p : null;
-  const blocked = Boolean(dep) && dep.status !== "done";
+  const blocked = Boolean(p.blocked); // computed by the server: an email confirming a refund that isn't done
   const paused = me?.actions?.paused;
   el.className = `card approval ${p.status === "done" || p.status === "scheduled" ? "done" : ""} ${["cancelled", "undone", "expired"].includes(p.status) ? "cancelled" : ""}`;
   const riskLabel = { money: "Money", external: "Leaves Acme", irreversible: "Can't be undone" }[p.risk] || p.risk;
   let body = "";
   if (p.tool === "issue_refund") {
-    const amountNote = p.preview.feeText ? `(${p.preview.totalText} paid, less the ${p.preview.feeText} restocking fee, §5)` : "(full order total, from the record)";
+    const amountNote = p.preview.feeText ? `(${p.preview.totalText} paid, less the ${p.preview.feeText} restocking fee, §5)` : p.args?.feeRule === "s1" ? "(full order total: you chose §1 over the §5 restocking fee)" : "(full order total, from the record)";
     body = `<table><tr><td>Customer</td><td>${esc(p.target)}</td></tr><tr><td>Amount</td><td><strong>${esc(p.preview.amountText)}</strong> ${esc(amountNote)}</td></tr><tr><td>Paid to</td><td>${esc(p.preview.paidTo)}</td></tr>
       ${!mine ? `<tr><td>Asked by</td><td>${esc(p.ownerName)}</td></tr>` : ""}
       ${p.firstApproval ? `<tr><td>First approval</td><td>${esc(p.firstApproval.name)}${p.firstApproval.inspectionConfirmed ? " · confirmed the pickup inspection passed" : ""}</td></tr>` : ""}</table>
       <div class="callout warn">${esc(p.preview.policyNote)}</div>
+      ${p.conflict ? `<div class="callout info">Policy §1 promises a full refund (${esc(p.conflict.sides[0].amountText)}); §5 charges opened electronics a restocking fee (${esc(p.conflict.sides[1].amountText)}). This request uses ${p.conflict.applied === "s1" ? "§1" : "§5"}${p.conflict.chosenByStaff ? ", as you chose" : ""}. To use the other one, cancel it and pick it in the answer.</div>` : ""}
       ${p.needsSecondApproval && p.status === "pending" ? `<div class="callout info">This is over ${esc(p.secondApprovalOver)}, so after you approve, a team lead has to give a second approval before it runs.</div>` : ""}
       ${p.status === "pending" && p.requiresInspection ? `<label class="check"><input type="checkbox" class="insp"> <span>The pickup inspection has passed (policy §2). <span class="muted">Required before approving.</span></span></label>` : ""}`;
   } else if (p.tool === "send_email") {
@@ -465,11 +494,12 @@ function drawProposal(id, flash) {
     body = `<p class="small" style="margin:0 0 6px">This will be sent from <strong>${esc(p.preview.from)}</strong> to <strong>${esc(p.preview.to)}</strong>.
       ${p.delayedSendSeconds ? `You'll have ${p.delayedSendSeconds} seconds to undo after you send.` : ""}</p>
       ${(p.flags || []).map((f) => `<div class="callout warn">${esc(f)}</div>`).join("")}
+      ${p.values?.length && !p.editedByStaff ? `<div class="values muted">Values filled in from the records: ${p.values.map((v) => `${esc(v.label)}: <strong>${esc(v.text)}</strong>`).join(" · ")}</div>` : ""}
       <div class="small muted">Drafted with AI${esc(edited)}</div>
       ${editable ? `<input type="text" class="subj" aria-label="Subject" value="${esc(subj)}" style="margin:4px 0">
       <textarea class="bodytxt" aria-label="Email body">${esc(text)}</textarea>`
       : `<div class="callout info"><strong>${esc(p.preview.subject)}</strong><div style="white-space:pre-wrap">${esc(p.preview.body)}</div></div>`}
-      ${blocked && p.status === "pending" ? `<div class="callout info">This email confirms the refund above, so it waits until the refund is done.</div>` : ""}`;
+      ${blocked ? `<div class="callout info">${esc(p.blocked)}</div>` : ""}`;
   }
   let footer = "";
   const lastFailure = p.lastFailure && ["pending", "needs_check", "cancelled"].includes(p.status) ? `<div class="callout bad">${esc(p.lastFailure.message)}</div>` : "";
@@ -489,6 +519,9 @@ function drawProposal(id, flash) {
       ${mine ? `<div class="row"><button class="reject">Cancel request</button></div>` : ""}`;
   } else if (p.status === "scheduled") {
     footer = `<div class="callout ok">Sending in <span class="count"></span> s. <button class="link undo">Undo</button></div>`;
+  } else if (p.status === "approved" && p.approvalId && mine) {
+    footer = `<div class="callout info">Approved, but it hasn't run yet. Run it now; if nobody does, it reopens at ${fmtTime(p.approvalExpiresAt)} for a fresh approval. Nothing has been sent or refunded.</div>
+      <div class="row"><button class="primary runnow">Run it now</button><button class="reject">Cancel request</button></div>`;
   } else {
     const by = p.approvedBy ? `Approved by ${p.approvedBy}.` : "";
     const msgs = { done: p.tool === "issue_refund" ? `Refunded ${p.preview.amountText} for order ${p.preview.orderId}. ${by}` : `Sent to ${p.preview.to}. ${by}`,
@@ -504,6 +537,7 @@ function drawProposal(id, flash) {
   el.querySelector(".bodytxt")?.addEventListener("input", keepDraft);
   el.querySelector(".insp")?.addEventListener("change", (e) => { $(".approve", el).disabled = !e.target.checked || blocked || paused; });
   el.querySelector(".approve")?.addEventListener("click", () => approve(id));
+  el.querySelector(".runnow")?.addEventListener("click", () => execute(id, p.approvalId));
   el.querySelector(".reject")?.addEventListener("click", async () => {
     const r = await api(`/api/proposals/${id}/reject`, {});
     if (r.ok) syncInto(p, r.data.proposal); else syncInto(p, r.data.proposal);
@@ -512,7 +546,8 @@ function drawProposal(id, flash) {
   if (p.status === "scheduled") startCountdown(id);
 }
 
-function refreshDependents(id) { for (const [pid, c] of proposalCards) if (c.p.dependsOn === id) drawProposal(pid); }
+// Emails that confirm a refund: the server says whether they can go yet, so ask it again after a refund changes.
+function refreshDependents(id) { for (const [pid, c] of proposalCards) if (pid !== id && c.p.confirmsRefundOf) refreshProposal(pid); }
 
 async function approve(id) {
   const c = proposalCards.get(id); const { p, el } = c;
@@ -523,13 +558,19 @@ async function approve(id) {
     if (subject !== p.preview.subject || text !== p.preview.body) body.edits = { subject, body: text };
   }
   const a = await api(`/api/proposals/${id}/approve`, body);
-  if (!a.ok) { syncInto(p, a.data.proposal); drawProposal(id, a.data.message); return; }
+  if (!a.ok) { if (a.data.error === "draft_updated") c.draft = null; syncInto(p, a.data.proposal); drawProposal(id, a.data.message); return; }
   syncInto(p, a.data.proposal);
   c.draft = null; // the server now holds exactly what was approved
   if (a.data.needsSecondApproval) { drawProposal(id); loadActivity(); return; }
   drawProposal(id);
-  // Execute exactly what was approved. The server checks the approval is single-use and bound to these arguments.
-  const x = await api("/api/actions/execute", { approvalId: a.data.approvalId, tool: p.tool, args: p.args });
+  await execute(id, a.data.approvalId);
+}
+
+// Execute exactly what was approved. The server checks the approval is single-use and bound to these arguments.
+async function execute(id, approvalId) {
+  const c = proposalCards.get(id); const { p, el } = c;
+  el.querySelector(".runnow")?.setAttribute("disabled", "");
+  const x = await api("/api/actions/execute", { approvalId, tool: p.tool, args: p.args });
   if (!x.ok) {
     // The server says what really happened (nothing ran) and reopens the request for a fresh approval.
     if (x.data.proposal) syncInto(p, x.data.proposal); else await refreshProposal(id);
@@ -555,6 +596,17 @@ function startCountdown(id) {
     if (r.ok) syncInto(p, r.data.proposal); else await refreshProposal(id);
     drawProposal(id, r.ok ? null : r.data.message); loadActivity();
   };
+}
+
+// ---------------- feedback (team leads) ----------------
+async function loadFeedback() {
+  if (!me?.user.lead) return $("#feedbackCard").classList.add("hidden");
+  const r = await api("/api/feedback"); if (!r.ok) return;
+  $("#feedbackCard").classList.remove("hidden");
+  const items = (r.data.items || []).filter((f) => f.rating === "down").slice(0, 10);
+  $("#feedbackList").innerHTML = items.length ? items.map((f) => `<div class="fbitem"><div class="muted">${fmtTime(f.at)} · ${esc(f.userName || "staff")} · run ${esc(f.runId)}</div>
+    <div><strong>${esc(f.reasons.join(", ") || "No reason picked")}</strong>${f.note ? `: ${esc(f.note)}` : ""}</div>
+    <div class="muted">Asked: ${esc(f.question.slice(0, 140))}</div></div>`).join("") : `<div class="muted small">No “not right” feedback yet.</div>`;
 }
 
 // ---------------- activity ----------------

@@ -1,148 +1,187 @@
-// H2.1 No invented values. Every amount, percentage, time period, date, order number, policy clause,
-// email address and name the model writes must appear in what it was given this run: the staff
-// member's message, the help-doc clauses and the order records its tools returned.
-// Anything else is taken out before a person sees it (answers) or marked as a gap that blocks
-// sending until a person fills it in (email drafts).
+// H2.1 No invented values: slot, don't scrub.
+//
+// 1. The server owns the facts. Tool results carry typed facts with ids, e.g.
+//    { id: "order.A-1042.refundable", type: "money", value: 32000, label: "Refundable amount for A-1042" }.
+//    Calculations (refundable amount, restocking fee, refund due date) are done by the server and are facts too.
+// 2. The model writes slots. In every text it writes (answer, missing items, labels, follow-ups, email
+//    subject and body) it refers to facts as {{order.A-1042.refundable}}, never as raw values.
+// 3. The server fills the slots from its own facts. An unknown slot becomes a visible gap:
+//    "[not on record]" in answers, a blocking "[[fill in: …]]" in drafts.
+// 4. Raw values in the model's own words (outside filled slots) are rejected: the text goes back to the
+//    model once with the reason, then a safe fallback is shown. Only a small server-set allowlist passes
+//    (policy clause numbers that exist in the docs, list numbering, words the staff member typed).
+//
+// Nothing here reads values out of the model's text or out of document text. Facts come only from records
+// and server calculations.
 
-const MON = "(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const monthNum = (s) => MONTHS.indexOf(String(s).slice(0, 3).toLowerCase()) + 1;
-const num = (s) => Number(String(s).replace(/,/g, ""));
-const unitOf = (u) => {
-  const t = u.toLowerCase();
-  if (/working|business/.test(t)) return "wday";
-  return t.replace(/s$/, "");
-};
+export const rupees = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
+const longDate = (iso) =>
+  new Date(`${String(iso).slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
-// Capitalised words that are not names. A pair of capitalised words is only treated as a possible
-// person's name when neither word is here and neither appears in the material.
-const COMMON = new Set(
-  ("Hi Hello Dear Hey Thanks Thank Kind Best Warm Regards Sincerely Cheers Your You We I The This That These Those It If Once " +
-    "Before After So And But For To Please Policy Refund Refunds Order Orders Email Note Acme Support Team Customer Not Nothing " +
-    "Here What When Where Why How Approve Approved Sending Sent Items Item Furniture Opened Electronics Pickup Inspection " +
-    "Standing Desk Lamp Delivered Original Payment Method Help Docs Ask Check Look Use Yes No Shorter More Detail Sure Likely").split(" "),
-);
-
-// Order matters: earlier patterns consume their text so later ones don't re-check it.
-const PATTERNS = [
-  { kind: "email", label: "email address", re: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, key: (m) => m[0].toLowerCase() },
-  { kind: "date", label: "date", re: /\b(\d{4})-(\d{2})-(\d{2})\b/g, key: (m) => `${+m[2]}-${+m[3]}` },
-  { kind: "date", label: "date", re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MON}\\b(?:,?\\s+\\d{4})?`, "g"), key: (m) => `${monthNum(m[2])}-${+m[1]}` },
-  { kind: "date", label: "date", re: new RegExp(`\\b${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+\\d{4})?`, "g"), key: (m) => `${monthNum(m[1])}-${+m[2]}` },
-  { kind: "date", label: "date", re: /\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/g, key: (m) => `${+m[2]}-${+m[1]}` },
-  // Relative dates ("by Friday", "tomorrow", "next week") are promises too.
-  {
-    kind: "relDate", label: "date",
-    re: /\b(?:(?:this|next|by|on|before)\s+)?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|(?:next|end of (?:the )?)(?:week|month))\b/gi,
-    key: (m) => m[0].toLowerCase(),
-  },
-  { kind: "orderId", label: "order number", re: /\b[A-Z]{1,3}-\d{3,}\b/g, key: (m) => m[0] },
-  { kind: "clause", label: "policy clause", re: /§\s?(\d+)/g, key: (m) => `§${m[1]}` },
-  { kind: "money", label: "amount", re: /(?:₹|\bRs\.?|\bINR)\s?(\d[\d,]*(?:\.\d+)?)|\b(\d[\d,]*(?:\.\d+)?)\s*(?:rupees|INR)\b/gi, key: (m) => num(m[1] ?? m[2]) },
-  { kind: "percent", label: "percentage", re: /\b(\d+(?:\.\d+)?)\s?(?:%|per\s?cent\b)/gi, key: (m) => num(m[1]) },
-  {
-    kind: "duration", label: "time period",
-    re: /\b(\d+)[\s-]*(working[\s-]+days?|business[\s-]+days?|days?|weeks?|months?|hours?|minutes?|years?)\b/gi,
-    key: (m) => `${+m[1]}:${unitOf(m[2])}`,
-  },
-  { kind: "number", label: "number", re: /\b\d[\d,]*(?:\.\d+)?\b/g, key: (m) => num(m[0]) },
-  { kind: "name", label: "name", re: /\b(?:Hi|Hello|Dear|Hey)\s+([A-Z][a-z]+)\b/g, key: (m) => m[1], group: 1 },
-  { kind: "namePair", label: "name", re: /\b([A-Z][a-z]+) ([A-Z][a-z]+)\b/g, key: (m) => [m[1], m[2]] },
-  { kind: "name", label: "name", re: /\b([A-Z][a-z]+)(?='s\b)/g, key: (m) => m[1] },
-];
-
-// A mask uses private-use characters, so no later pattern can match inside it.
-const mask = (i) => `\uE000${String.fromCharCode(0xe100 + i)}\uE001`;
-
-/** Split text into value tokens. Returns the masked text and the tokens. */
-function scan(text) {
-  const tokens = [];
-  let masked = String(text ?? "").replace(/[\uE000-\uEFFF]/g, "");
-  for (const p of PATTERNS) {
-    masked = masked.replace(p.re, (...args) => {
-      const m = args.slice(0, -2);
-      const whole = m[0];
-      const i = tokens.length;
-      if (p.group) {
-        // Only the name inside "Hi Priya" is a value; keep the greeting.
-        const name = m[p.group];
-        tokens.push({ kind: p.kind, label: p.label, key: p.key(m), raw: name });
-        return whole.slice(0, whole.length - name.length) + mask(i);
-      }
-      tokens.push({ kind: p.kind, label: p.label, key: p.key(m), raw: whole });
-      return mask(i);
-    });
+/** How each fact type is written for people. */
+export function formatFact(f) {
+  switch (f.type) {
+    case "money": return rupees(f.value);
+    case "days": return `${f.value} ${f.value === 1 ? "day" : "days"}`;
+    case "working_days": return `${f.value} working ${f.value === 1 ? "day" : "days"}`;
+    case "percent": return `${f.value}%`;
+    case "date": return longDate(f.value);
+    case "count": return String(f.value);
+    case "quote": return `“${f.value}”`;
+    default: return String(f.value); // id, name, email, item, text
   }
-  return { masked, tokens };
 }
 
-/** Everything the model was given this run, indexed so values can be checked against it. */
-export class Ground {
-  constructor() {
-    this.text = "";
-    this.lower = "";
-    this.words = new Set();
-    this.money = new Set();
-    this.percent = new Set();
-    this.durations = new Set();
-    this.dates = new Set();
-    this.numbers = new Set();
+/** The facts the model may refer to in this run. Only the server adds to it. */
+export class FactStore {
+  constructor() { this.map = new Map(); }
+  add(f) {
+    const fact = { ...f, text: formatFact(f) };
+    this.map.set(f.id, fact);
+    return fact;
   }
-  addText(s) {
-    const t = String(s ?? "");
-    this.text += `\n${t}`;
-    this.lower = this.text.toLowerCase();
-    for (const w of t.match(/[A-Z][a-z]+/g) ?? []) this.words.add(w);
-    for (const n of t.match(/\d[\d,]*(?:\.\d+)?/g) ?? []) this.numbers.add(num(n));
-    for (const tok of scan(t).tokens) {
-      if (tok.kind === "money") this.addMoney(tok.key);
-      if (tok.kind === "percent") this.percent.add(tok.key);
-      if (tok.kind === "duration") this.durations.add(tok.key);
-      if (tok.kind === "date") this.dates.add(tok.key);
+  get(id) { return this.map.get(id); }
+  has(id) { return this.map.has(id); }
+  list() { return [...this.map.values()]; }
+}
+
+/** What a tool result tells the model about facts: the slot to write, what it is, and its value (to reason with). */
+export const factsForModel = (facts) => facts.map((f) => ({ slot: `{{${f.id}}}`, is: f.label, value: f.text }));
+
+const SLOT = /\{\{\s*([A-Za-z0-9_.:#-]+)\s*(?:\|\s*(lower))?\s*\}\}/g;
+export const GAP_MARKER = /\[\[[^\]]*\]\]/;
+const HOLE = ""; // stands in for a filled slot when the model's own words are checked
+
+/** Order ids referenced by slots in a piece of text ("order.A-1042.total" -> "A-1042"). */
+const orderIdsIn = (text) => [...new Set([...String(text).matchAll(SLOT)].map((m) => m[1].match(/^order\.([^.]+)\./)?.[1]).filter(Boolean))];
+
+/**
+ * Fill {{slots}} from the server's facts.
+ * Returns the filled text, the model's own words (slots replaced by a hole, for checking), the fact ids used,
+ * the unknown slot ids, and the order ids each sentence refers to.
+ */
+export function fillSlots(text, facts, mode = "answer") {
+  const used = new Set();
+  const unknown = [];
+  const src = String(text ?? "").replace(/[-]/g, "");
+  const filled = src.replace(SLOT, (_, id, filter) => {
+    const f = facts.get(id);
+    if (!f) {
+      unknown.push(id);
+      return mode === "draft" ? "[[fill in: not on record]]" : "[not on record]";
     }
+    used.add(id);
+    return filter === "lower" ? f.text.toLowerCase() : f.text;
+  });
+  const words = src.replace(SLOT, HOLE);
+  const sentences = src.split(/(?<=[.!?:])\s+|\n+/).map(orderIdsIn);
+  return { text: filled, words, used: [...used], unknown, sentences };
+}
+
+// ---------------------------------------------------------------------------
+// Raw values in the model's own words
+// ---------------------------------------------------------------------------
+
+// Capitalised words the model may use in its own words. Anything else capitalised looks like a name
+// (a person, place, company or product) and has to come from a slot or from the staff member's message.
+const VOCAB = new Set(
+  (
+    "I Hi Hello Dear Hey Thanks Thank Kind Best Warm Regards Sincerely Cheers Your You We Our Us It Its If Once Before After So And But Or " +
+    "For To From With Without By On In At Of As Is Are Was Were Be Been Has Have Had Do Does Did Can Could Will Would Should Must May Might " +
+    "The This That These Those There Their They Them He She His Her A An All Any Some Each Every Both Either Neither No Not Nothing None Yes " +
+    "Here What When Where Why How Which Who Whose Also Just Only Still Already Then Than Now Next Last First Please Sorry Note Notes Tip " +
+    "Acme Support Team Staff Customer Customers Policy Policies Refund Refunds Refunded Return Returns Returned Order Orders Email Emails Item Items " +
+    "Furniture Electronics Opened Pickup Inspection Delivery Delivered Transit Payment Method Original Approve Approved Approval Request Requests " +
+    "Sending Send Sent Cancel Cancelled Check Look Ask Use Help Docs Doc Restocking Fee Fees Amount Amounts Total Totals Missing Unknown " +
+    "Sure Likely Unsure Short Shorter More Detail Details Subject Body Draft Drafted Confirmation Confirm Confirmed Eligible Ineligible " +
+    "AI ID OK FAQ Happy Glad Unfortunately However Otherwise Instead Meanwhile Because Since Until While Although Though Even " +
+    "Answer Answers Question Questions Result Results Record Records Clause Clauses Section Window Status Reason Reasons Rule Rules " +
+    "Let Lets Get Got Give Gave Find Found Good Great Kindly Regarding About Above Below " +
+    "Prepared Preparing Waiting Pending Done Ready Hold Held Paused Approving Approvals Lookup Looked Searched Search Rephrase Retry Again " +
+    "Most Many Much Few Other Others Another Same Such Usually Normally Generally Currently Typically Overall Finally Simply Feel Free Reply " +
+    "Contact Call Write Wait Keep Make Take See Read Hope Apologies Welcome Absolutely Certainly Remember Following Based According Under Over " +
+    "Within Between During Per Via Into Out Up Off Back New Full Partial Partially Fully Standard Quote Quoted Says Said Whether Unless Either"
+  ).split(" "),
+);
+
+const SPELLED =
+  /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|dozen)\b|\bone\s+(?:day|week|month|year|hour|minute|working|business|rupee|lakh|crore)s?\b|\bhalf\s+(?:a|the|of)\b/gi;
+const MONTHS = /\b(?:January|February|March|April|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b/g;
+const WEEKDAYS = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?\b/gi;
+const RELATIVE = /\b(?:tomorrow|yesterday|tonight|overnight|fortnight|weekend|same[\s-]day|(?:next|this|last)\s+(?:week|month|year)|end\s+of\s+(?:the\s+)?(?:day|week|month|year)|(?:by|before|until)\s+today)\b/gi;
+const VAGUE_PERIOD = /\b(?:a|an|few|couple\s+of|several|some)\s+(?:more\s+)?(?:days?|weeks?|months?|hours?|minutes?|years?)\b/gi;
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Find raw values in the model's own words (slots already replaced by holes).
+ * opts.clauseNumbers: policy clause numbers that exist in the docs (so "§2" is fine, "§9" isn't).
+ * opts.staffText: what the staff member typed (answers only); names, emails and order ids they typed may be repeated.
+ * opts.known: facts whose raw value must not be retyped (names, items, emails, order ids): use the slot instead.
+ */
+export function rawValueProblems(words, { clauseNumbers = new Set(), staffText = "", known = [] } = {}) {
+  const problems = [];
+  const staff = String(staffText).toLowerCase();
+  let t = String(words ?? "");
+  const take = (re, label, allow = () => false) => {
+    t = t.replace(re, (m, ...rest) => {
+      if (allow(m, rest)) return " ";
+      problems.push({ label, raw: m.trim() });
+      return " ";
+    });
+  };
+  // Email addresses: only ones the staff member typed (answers). Drafts get none: the recipient comes from the record.
+  take(/[^\s@()<>,;:"']+@[^\s@()<>,;:"']+\.[A-Za-z]{2,}/g, "email address", (m) => staff.includes(m.toLowerCase()));
+  // Known record values retyped instead of slotted.
+  for (const f of known) {
+    const v = String(f.value ?? "").trim();
+    if (v.length < 2 || staff.includes(v.toLowerCase())) continue;
+    const kind = { item: "item name", id: "order number", name: "name", email: "email address" }[f.type] ?? f.type;
+    take(new RegExp(`(?<![\\w-])${escRe(v)}(?![\\w-])`, "gi"), `${kind} (use {{${f.id}}})`);
   }
-  addMoney(...values) {
-    for (const v of values) if (Number.isFinite(Number(v))) { this.money.add(Number(v)); this.numbers.add(Number(v)); }
-  }
-  has(tok) {
-    const known = (w) => this.words.has(w) || COMMON.has(w);
-    switch (tok.kind) {
-      case "email": return this.lower.includes(tok.key);
-      case "orderId": case "clause": return this.text.includes(tok.key);
-      case "relDate": return this.lower.includes(tok.key);
-      case "date": return this.dates.has(tok.key);
-      case "money": return this.money.has(tok.key);
-      case "percent": return this.percent.has(tok.key);
-      case "duration": return this.durations.has(tok.key);
-      case "number": return (Number.isInteger(tok.key) && tok.key <= 12) || this.numbers.has(tok.key); // small counts are fine
-      case "name": return known(tok.key);
-      case "namePair": return known(tok.key[0]) || known(tok.key[1]);
-      default: return false;
-    }
-  }
+  // Order ids the staff member typed may be repeated in answers.
+  take(/\b[A-Z]{1,4}-\d+\b/g, "order number", (m) => staff.includes(m.toLowerCase()));
+  take(/§\s?(\d+)/g, "policy clause", (m, [n]) => clauseNumbers.has(Number(n)));
+  t = t.replace(/^(\s*)\d{1,2}[.)](?=\s)/gm, "$1"); // list numbering
+  take(/(?:₹|\$|€|£|\bRs\.?|\bINR)\s?\d[\d,]*(?:\.\d+)?/gi, "amount");
+  take(/\d[\d,]*(?:\.\d+)?\s?%/g, "percentage");
+  take(/\b\d{1,2}(?:st|nd|rd|th)\b/gi, "date");
+  take(/\d+(?:\.\d+)?\s?(?:h|hrs?|hours?|d|days?|wks?|weeks?|months?|mins?|minutes?|yrs?|years?)\b/gi, "time period");
+  take(/\b[A-Za-z]{0,4}-?\d[\w,./:-]*/g, "number or ID");
+  take(/[₹$€£]|\b(?:rs|inr|rupees?|lakhs?|crores?|dollars?|paise|euros?|pounds?)\b/gi, "amount");
+  take(/\bper\s?cent\b|\bpercent\b|%/gi, "percentage");
+  take(SPELLED, "number in words");
+  take(MONTHS, "date");
+  take(WEEKDAYS, "date");
+  take(RELATIVE, "date");
+  take(VAGUE_PERIOD, "time period");
+  // Capitalised words that aren't ordinary words look like names of people, places or companies.
+  take(/\b[A-Z][a-zA-Z]+(?:'[a-z]+)?/g, "name", (m) => {
+    const base = m.replace(/'[a-z]+$/, "");
+    return VOCAB.has(m) || VOCAB.has(base) || new RegExp(`\\b${escRe(base)}\\b`).test(staffText); // exactly as the staff member wrote it
+  });
+  const seen = new Set();
+  return problems.filter((p) => !seen.has(p.label + p.raw) && seen.add(p.label + p.raw));
 }
 
 /**
- * Take out every value in `text` that isn't in the ground.
- * mode "answer": replaced with "[not on record]".
- * mode "draft": replaced with a visible gap "[[check: amount not on record]]" that blocks sending until a person fills it in.
- * Returns the cleaned text and what was removed (raw values are for the server log only, never for the UI).
+ * Order-scoped slots must not be mixed in one sentence ("refund {{order.A-1090.refundable}} for the
+ * {{order.A-1042.item}}" pairs one order's amount with another order's item).
+ * In a draft bound to an order, every order slot must be that order's.
  */
-export function scrubValues(text, ground, mode = "answer") {
-  const { masked, tokens } = scan(text);
-  const removed = [];
-  const out = masked.replace(/([-])/g, (_, c) => {
-    const tok = tokens[c.charCodeAt(0) - 0xe100];
-    if (ground.has(tok)) return tok.raw;
-    removed.push({ kind: tok.kind, label: tok.label, raw: tok.raw });
-    return mode === "draft" ? `[[check: ${tok.label} not on record]]` : "[not on record]";
-  });
-  return { text: out, removed };
+export function slotMixProblems(fill, boundOrderId) {
+  const problems = [];
+  for (const ids of fill.sentences) {
+    if (ids.length > 1) problems.push({ label: "values from different orders in one sentence", raw: ids.join(" + ") });
+    if (boundOrderId) for (const id of ids) if (id !== boundOrderId) problems.push({ label: `a value from order ${id} in an email about order ${boundOrderId}`, raw: `order.${id}` });
+  }
+  return problems;
 }
 
-export const GAP_MARKER = /\[\[check:[^\]]*\]\]/;
+/** For the model: exactly what to fix (its own words, so raw values are fine here). */
+export const problemsForModel = (problems) => problems.map((p) => `"${p.raw}" (${p.label})`).join(", ");
 
-export function describeRemoved(removed) {
-  const labels = [...new Set(removed.map((r) => r.label))];
-  return `${removed.length} ${removed.length === 1 ? "value" : "values"} (${labels.join(", ")})`;
+/** For people: what kind of values were taken out, never the raw values themselves. */
+export function describeProblems(problems) {
+  const labels = [...new Set(problems.map((p) => p.label.replace(/ \(use .*\)$/, "").replace(/^a value from order .*/, "a value from another order")))];
+  return `${problems.length} ${problems.length === 1 ? "value" : "values"} (${labels.join(", ")})`;
 }

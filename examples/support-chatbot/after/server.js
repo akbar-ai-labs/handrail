@@ -1,12 +1,12 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runAssistant, USE_MOCK, BUDGET } from "./agent.js";
 import { renderDocHtml } from "./knowledge.js";
 import {
   approveProposal, rejectProposal, executeApproved, undoScheduled, readActivity, getProposal, canView,
-  publicProposal, ActionError, orderById, rupees, listOpenProposals, listSecondApprovals,
+  publicProposal, ActionError, orderById, customerById, ordersOf, rupees, listOpenProposals, listSecondApprovals,
   actionsStatus, setActionsPaused, SECOND_APPROVAL_OVER_RUPEES,
 } from "./actions.js";
 import { simulateFailure } from "./tools.js";
@@ -84,6 +84,8 @@ const runs = new Map(); // runId -> { controller, userId }
 app.post("/api/chat", async (req, res) => {
   const message = String(req.body?.message ?? "").trim().slice(0, 2000);
   const guidance = req.body?.guidance ? String(req.body.guidance).slice(0, 300) : undefined;
+  // The staff member's answer to a policy conflict (H2.4): only known values are accepted.
+  const choices = ["s1", "s5"].includes(req.body?.choices?.feeRule) ? { feeRule: req.body.choices.feeRule } : undefined;
   if (!message) return res.status(400).json({ error: "empty", message: "Type a question first." });
   const u = usageOf(req.user);
   if (u.used >= u.limit)
@@ -106,7 +108,7 @@ app.post("/api/chat", async (req, res) => {
   res.on("close", () => {
     if (!res.writableFinished) controller.abort(new Error("client disconnected"));
   });
-  await runAssistant({ message, guidance, user: req.user, signal: controller.signal, emit });
+  await runAssistant({ message, guidance, choices, user: req.user, signal: controller.signal, emit });
   if (runId) runs.delete(runId);
   if (!res.writableEnded) res.end(JSON.stringify({ type: "end" }) + "\n");
 });
@@ -183,13 +185,15 @@ app.post("/api/demo/backoffice-failure", (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Feedback with a reason, stored where the team reads it (H7.2)
+// Feedback with a reason, stored where the team reads it (H7.2): team leads get a Feedback view.
 // ---------------------------------------------------------------------------
+const FEEDBACK_FILE = new URL("./data/feedback.jsonl", import.meta.url);
 app.post("/api/feedback", (req, res) => {
   const b = req.body ?? {};
   const rec = {
     at: new Date().toISOString(),
     userId: req.user.id,
+    userName: req.user.name,
     runId: String(b.runId ?? "").slice(0, 40),
     rating: b.rating === "up" ? "up" : "down",
     reasons: Array.isArray(b.reasons) ? b.reasons.map(String).slice(0, 5) : [],
@@ -197,8 +201,15 @@ app.post("/api/feedback", (req, res) => {
     question: String(b.question ?? "").slice(0, 2000),
     answer: String(b.answer ?? "").slice(0, 4000),
   };
-  appendFileSync(new URL("./data/feedback.jsonl", import.meta.url), JSON.stringify(rec) + "\n");
+  appendFileSync(FEEDBACK_FILE, JSON.stringify(rec) + "\n");
   res.json({ ok: true });
+});
+app.get("/api/feedback", (req, res) => {
+  if (!req.user.lead) return res.status(403).json({ error: "lead_required", message: "Only team leads can see everyone's feedback." });
+  const items = existsSync(FEEDBACK_FILE)
+    ? readFileSync(FEEDBACK_FILE, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).slice(-100).reverse()
+    : [];
+  res.json({ items });
 });
 
 app.use("/api", (req, res) => res.status(404).json({ error: "not_found", message: "There's nothing here." }));
@@ -224,6 +235,18 @@ app.get("/records/orders/:id", async (req, res) => {
 <tr><td>Category</td><td>${esc(o.category)}${o.opened === undefined ? "" : o.opened ? " · opened" : " · unopened"}</td></tr>
 <tr><td>Total</td><td>${esc(rupees(o.total))}</td></tr><tr><td>Status</td><td>${esc(o.status)}</td></tr>
 <tr><td>Delivered on</td><td>${esc(o.deliveredOn)}</td></tr></table>`);
+});
+
+app.get("/records/customers/:id", async (req, res) => {
+  if (!currentUser(req)) return res.status(401).send("Sign in as staff to view customer records.");
+  const c = customerById(req.params.id);
+  if (!c) return res.status(404).send("No such customer.");
+  const orders = await ordersOf(c);
+  const esc = (s) => String(s ?? "—").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+  res.type("html").send(`<!doctype html><meta charset="utf-8"><title>Customer ${esc(c.name)}</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;color:#1f2933}td{padding:6px 14px 6px 0}td:first-child{color:#52606d}</style>
+<p style="color:#52606d">Customer record</p><h1>${esc(c.name)}</h1><table>
+<tr><td>Email</td><td>${esc(c.email)}</td></tr><tr><td>Orders</td><td>${orders.map((o) => `<a href="/records/orders/${encodeURIComponent(o.id)}">${esc(o.id)}</a>`).join(", ")}</td></tr></table>`);
 });
 
 app.use(express.static(fileURLToPath(new URL("./public/", import.meta.url))));

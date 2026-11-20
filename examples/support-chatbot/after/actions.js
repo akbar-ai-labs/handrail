@@ -3,11 +3,19 @@
 // The state that guards money (proposals, approvals, refunds done, scheduled emails, the kill switch)
 // is saved to data/state.json, so a restart can't refund an order twice or lose a scheduled email silently.
 // The back office in tools.js is fake: it only console.logs. Nothing real is sent or refunded.
+//
+// H2.1: the server owns every value. This file builds the typed facts (customer, order, refund, policy)
+// that the model refers to by {{slot}}, and risky tools take ids only: issue_refund({ orderId }),
+// send_email({ customerId, orderId, purpose, subject, body }) where subject/body are slot templates.
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, existsSync, writeFileSync, renameSync } from "node:fs";
 import * as backOffice from "./tools.js";
-import { clauseSource, clauseById } from "./knowledge.js";
-import { scrubValues, GAP_MARKER, describeRemoved } from "./grounding.js";
+import { clauseSource, clauseById, ALL_CLAUSES } from "./knowledge.js";
+import {
+  FactStore, fillSlots, rawValueProblems, slotMixProblems, problemsForModel, describeProblems, GAP_MARKER, rupees,
+} from "./grounding.js";
+
+export { rupees };
 
 // ---------------------------------------------------------------------------
 // H4.1 Every tool has a risk class, in code. Unknown tools default to needing approval.
@@ -26,6 +34,7 @@ export const needsApproval = (tool) => !["read", "reversible"].includes(riskOf(t
 export const POLICY = {
   returnWindowDays: 30, // §1
   inspectionOverRupees: 25000, // §2
+  refundWorkingDays: 7, // §3
   restockingFeePercent: 15, // §5 opened electronics
   furnitureItems: ["standing desk", "desk", "chair", "table", "sofa", "bookshelf"],
 };
@@ -39,15 +48,16 @@ export const SECOND_APPROVAL_OVER_RUPEES = Number(process.env.SECOND_APPROVAL_OV
 export const CUSTOMER_AI_DISCLOSURE = null;
 
 export const SENDER = "support@acme.example";
+const DEMO = process.env.MOCK_AI === "1";
 // DEMO_TODAY only works in demo mode, so it can't shift the 30-day window in production.
-const TODAY = () => new Date(process.env.MOCK_AI === "1" && process.env.DEMO_TODAY ? process.env.DEMO_TODAY : Date.now());
+const TODAY = () => new Date(DEMO && process.env.DEMO_TODAY ? process.env.DEMO_TODAY : Date.now());
 const APPROVAL_TTL_MS = 10 * 60 * 1000;
+const APPROVAL_RUN_MS = Number(process.env.APPROVAL_RUN_MS ?? 2 * 60 * 1000); // an approval must be used within this, or the request reopens
 export const EMAIL_UNDO_MS = Number(process.env.EMAIL_UNDO_MS ?? 20000);
 
 // A tiny customer directory so a name like "Priya" resolves to a real record, never a guessed address.
-const CUSTOMERS = [{ name: "Priya Sharma", email: "priya@example.com" }];
-
-export const rupees = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
+const CUSTOMERS = [{ id: "cust_1", name: "Priya Sharma", email: "priya@example.com" }];
+export const customerById = (id) => CUSTOMERS.find((c) => c.id === id);
 
 // ---------------------------------------------------------------------------
 // Saved state
@@ -61,7 +71,7 @@ const ACTIVITY_FILE = new URL("activity.jsonl", DATA_DIR);
 const state = {
   proposals: {}, // id -> proposal
   approvals: {}, // id -> approval
-  refunds: {}, // orderId -> { status: "in_progress" | "done" | "unknown", proposalId, at }
+  refunds: {}, // orderId -> { status: "in_progress" | "done" | "unknown", proposalId, at, amount, fee }
   scheduled: {}, // actionId -> { proposalId, userId, sendAt }
   settings: { actionsPaused: false, pausedBy: null, pausedAt: null },
 };
@@ -81,9 +91,10 @@ function loadState() {
   recoverAfterRestart();
 }
 
+const SYSTEM_USER = { id: "system", name: "System" };
+
 /** After a restart nothing is left in an unknown state that could be repeated or silently dropped. */
 function recoverAfterRestart() {
-  const system = { id: "system", name: "System" };
   for (const [orderId, r] of Object.entries(state.refunds)) {
     if (r.status !== "in_progress") continue;
     // We don't know whether the back office paid. Block retries until a person checks.
@@ -92,7 +103,7 @@ function recoverAfterRestart() {
     if (p) {
       p.status = "needs_check";
       p.lastFailure = { at: new Date().toISOString(), message: `The server stopped while this refund was being sent, so I don't know if it went through. Nothing will be retried. Check order ${orderId} in the back office.` };
-      logActivity({ kind: "failed", user: system, proposal: p, result: `Unknown: server stopped while refunding order ${orderId}. Check the back office.` });
+      logActivity({ kind: "failed", user: SYSTEM_USER, proposal: p, result: `Unknown: server stopped while refunding order ${orderId}. Check the back office.` });
     }
   }
   for (const [actionId, s] of Object.entries(state.scheduled)) {
@@ -100,40 +111,42 @@ function recoverAfterRestart() {
     delete state.scheduled[actionId];
     if (!p) continue;
     reopen(p, "The server restarted before this email went out. Nothing was sent. Approve it again to send it.");
-    logActivity({ kind: "failed", user: system, proposal: p, result: "Not sent: the server restarted before the email went out. Waiting for a new approval." });
+    logActivity({ kind: "failed", user: SYSTEM_USER, proposal: p, result: "Not sent: the server restarted before the email went out. Waiting for a new approval." });
+  }
+  // Approved but never run: the approval is void after a restart; the request waits for a fresh one.
+  for (const p of Object.values(state.proposals)) {
+    if (p.status !== "approved") continue;
+    reopen(p, "The server restarted after this was approved but before it ran. Nothing was sent or refunded. Approve it again to go ahead.", state.approvals[p.approvalId]);
+    logActivity({ kind: "reopened", user: SYSTEM_USER, proposal: p, result: "Approved but never ran (server restarted). Nothing was sent or refunded. Waiting for a new approval." });
   }
 }
 
 // ---------------------------------------------------------------------------
-// Read tools (run freely)
+// Records and the facts built from them (the only source of values)
 // ---------------------------------------------------------------------------
-export function findCustomer({ name }) {
-  const q = String(name ?? "").trim().toLowerCase();
+export function findCustomer({ query }) {
+  const q = String(query ?? "").trim().toLowerCase();
   if (!q) return [];
   return CUSTOMERS.filter((c) => c.name.toLowerCase().includes(q) || c.email === q);
 }
 
-export async function findOrders({ email }) {
-  const orders = await backOffice.findOrders({ email: String(email ?? "") });
-  return orders.map((o) => ({ ...o, customerEmail: String(email).toLowerCase() }));
+export async function ordersOf(customer) {
+  return backOffice.findOrders({ email: customer.email });
 }
 
 export async function orderById(orderId) {
   for (const c of CUSTOMERS) {
-    const o = (await findOrders({ email: c.email })).find((x) => x.id === orderId);
+    const o = (await ordersOf(c)).find((x) => x.id === orderId);
     if (o) return { order: o, customer: c };
   }
   return null;
 }
 
 export function orderSource(o) {
-  return {
-    id: `order:${o.id}`,
-    kind: "record",
-    title: `Order ${o.id} · ${o.item}`,
-    locator: o.status,
-    url: `/records/orders/${encodeURIComponent(o.id)}`,
-  };
+  return { id: `order:${o.id}`, kind: "record", title: `Order ${o.id} · ${o.item}`, locator: o.status, url: `/records/orders/${encodeURIComponent(o.id)}` };
+}
+export function customerSource(c) {
+  return { id: `customer:${c.id}`, kind: "record", title: `Customer · ${c.name}`, locator: "contact", url: `/records/customers/${encodeURIComponent(c.id)}` };
 }
 
 export const isFurniture = (o) => o.category === "furniture" || POLICY.furnitureItems.some((f) => o.item.toLowerCase().includes(f));
@@ -145,19 +158,37 @@ const REFUND_BLOCKED = {
   unknown: () => "A refund for it may already have gone through. Check the back office first.",
 };
 
-/** Refund eligibility and amount, computed from the record + written policy, never from the model. */
-export function refundEligibility(o) {
+const isoDay = (d) => d.toISOString().slice(0, 10);
+function addWorkingDays(date, n) {
+  const d = new Date(`${isoDay(date)}T00:00:00Z`);
+  while (n > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) n -= 1;
+  }
+  return isoDay(d);
+}
+
+/**
+ * Refund eligibility and amount, computed from the record + written policy, never from the model.
+ * choices.feeRule: the staff member's answer to the §1 vs §5 conflict ("s5" default: the more specific rule).
+ */
+export function refundEligibility(o, choices = {}) {
   if (refundState(o.id)) return { eligible: false, reason: REFUND_BLOCKED[refundState(o.id)](o.id), clauses: [] };
   if (o.status === "in transit")
     return { eligible: false, reason: "It's still in transit. Policy §4: items in transit can't be refunded; cancel the order instead.", clauses: ["refund-policy#s4"] };
   if (o.status !== "delivered" || !o.deliveredOn)
-    return { eligible: false, reason: "There's no delivery date on record, so I can't check the 30-day window.", clauses: ["refund-policy#s1"] };
+    return { eligible: false, reason: "There's no delivery date on record, so I can't check the return window (§1).", clauses: ["refund-policy#s1"], missing: `Delivery date for order ${o.id}` };
   const days = Math.floor((TODAY() - new Date(o.deliveredOn)) / 86400000);
   if (days > POLICY.returnWindowDays)
     return { eligible: false, reason: `Delivered ${days} days ago; policy §1 allows ${POLICY.returnWindowDays} days.`, clauses: ["refund-policy#s1"] };
   if (o.category === "electronics" && typeof o.opened !== "boolean")
     return { eligible: false, reason: "The record doesn't say whether it was opened, so I can't work out the restocking fee (§5).", clauses: ["refund-policy#s5"], missing: `Whether order ${o.id} was opened` };
-  const fee = o.category === "electronics" && o.opened ? Math.round((o.total * POLICY.restockingFeePercent) / 100) : 0;
+  const feeApplies = o.category === "electronics" && o.opened;
+  // H2.4 §1 promises "a full refund" within 30 days; §5 charges opened electronics a restocking fee.
+  const conflict = feeApplies
+    ? { id: `fee:${o.id}`, orderId: o.id, applied: choices.feeRule === "s1" ? "s1" : "s5", chosenByStaff: choices.feeRule === "s1" || choices.feeRule === "s5" }
+    : undefined;
+  const fee = feeApplies && conflict.applied === "s5" ? Math.round((o.total * POLICY.restockingFeePercent) / 100) : 0;
   const amount = o.total - fee;
   const needsInspection = isFurniture(o) && o.total > POLICY.inspectionOverRupees;
   const clauses = ["refund-policy#s1"];
@@ -166,11 +197,134 @@ export function refundEligibility(o) {
     reason += ` Furniture over ${rupees(POLICY.inspectionOverRupees)} needs a pickup inspection before the refund is approved (§2).`;
     clauses.push("refund-policy#s2");
   }
-  if (fee) {
-    reason += ` Opened electronics: ${POLICY.restockingFeePercent}% restocking fee of ${rupees(fee)} (§5), so the refund is ${rupees(amount)} of the ${rupees(o.total)} paid.`;
+  if (feeApplies) {
     clauses.push("refund-policy#s5");
+    reason += fee
+      ? ` Opened electronics: ${POLICY.restockingFeePercent}% restocking fee of ${rupees(fee)} (§5), so the refund is ${rupees(amount)} of the ${rupees(o.total)} paid.`
+      : ` Opened electronics, but staff chose §1 (full refund) over the §5 restocking fee, so the refund is the full ${rupees(o.total)}.`;
   }
-  return { eligible: true, amount, fee, total: o.total, daysSinceDelivery: days, needsInspection, reason, clauses };
+  return { eligible: true, amount, fee, total: o.total, daysSinceDelivery: days, needsInspection, reason, clauses, conflict };
+}
+
+/** The §1 vs §5 conflict as people see it: both clauses, both amounts, which one is applied. */
+export function conflictView(o, elig) {
+  if (!elig?.conflict) return undefined;
+  const fee = Math.round((o.total * POLICY.restockingFeePercent) / 100);
+  return {
+    id: elig.conflict.id,
+    orderId: o.id,
+    about: `Refund for order ${o.id} (${o.item}, opened)`,
+    sides: [
+      { rule: "s1", source: clauseSource(clauseById("refund-policy#s1")), says: "Returns within 30 days get a full refund.", amountText: rupees(o.total) },
+      { rule: "s5", source: clauseSource(clauseById("refund-policy#s5")), says: `Opened electronics have a ${POLICY.restockingFeePercent}% restocking fee.`, amountText: rupees(o.total - fee) },
+    ],
+    applied: elig.conflict.applied,
+    chosenByStaff: elig.conflict.chosenByStaff,
+  };
+}
+
+const CLAUSE_POLICY_FACTS = {
+  "refund-policy#s1": [{ id: "policy.return_window_days", type: "days", value: POLICY.returnWindowDays, label: "Return window after delivery (policy §1)" }],
+  "refund-policy#s2": [{ id: "policy.inspection_threshold", type: "money", value: POLICY.inspectionOverRupees, label: "Furniture price above which a pickup inspection is needed (policy §2)" }],
+  "refund-policy#s3": [{ id: "policy.refund_working_days", type: "working_days", value: POLICY.refundWorkingDays, label: "Time for a refund to reach the original payment method after approval (policy §3)" }],
+  "refund-policy#s5": [{ id: "policy.restocking_fee_percent", type: "percent", value: POLICY.restockingFeePercent, label: "Restocking fee for opened electronics (policy §5)" }],
+};
+
+/** Policy facts and a verbatim quote fact for each clause. Values come from POLICY, the quote from the clause list. */
+export function clauseFacts(clauseId) {
+  const c = clauseById(clauseId);
+  if (!c) return [];
+  return [
+    ...(CLAUSE_POLICY_FACTS[clauseId] ?? []).map((f) => ({ ...f, sourceId: clauseId })),
+    { id: `clause.${c.docSlug}.s${c.number}`, type: "quote", value: c.text, label: `Exact wording of ${c.docTitle} §${c.number}`, sourceId: clauseId },
+  ];
+}
+export const CLAUSE_NUMBERS = new Set(ALL_CLAUSES.map((c) => c.number));
+
+/** Customer facts. Each has one purpose. */
+export function customerFacts(c, orders) {
+  const src = `customer:${c.id}`;
+  const facts = [
+    { id: `customer.${c.id}.name`, type: "name", value: c.name, label: "Customer's full name", sourceId: src },
+    { id: `customer.${c.id}.first_name`, type: "name", value: c.name.split(" ")[0], label: "Customer's first name (for greetings)", sourceId: src },
+    { id: `customer.${c.id}.email`, type: "email", value: c.email, label: "Customer's email address on record", sourceId: src },
+  ];
+  if (orders) {
+    facts.push({ id: `customer.${c.id}.order_count`, type: "count", value: orders.length, label: "Number of orders on record", sourceId: src });
+  }
+  return facts;
+}
+
+/** Order, refund and date facts for one order, calculated by the server. Each has one purpose. */
+export function orderFacts(o, choices = {}) {
+  const src = `order:${o.id}`;
+  const p = `order.${o.id}`;
+  const facts = [
+    { id: `${p}.id`, type: "id", value: o.id, label: "Order number", sourceId: src },
+    { id: `${p}.item`, type: "item", value: o.item, label: `Item in order ${o.id}`, sourceId: src },
+    { id: `${p}.total`, type: "money", value: o.total, label: `Amount paid for order ${o.id} (before any fee)`, sourceId: src },
+    { id: `${p}.status`, type: "text", value: o.status, label: `Delivery status of order ${o.id}`, sourceId: src },
+  ];
+  if (o.deliveredOn) {
+    facts.push({ id: `${p}.delivered_on`, type: "date", value: o.deliveredOn, label: `Delivery date of order ${o.id}`, sourceId: src });
+    facts.push({ id: `${p}.days_since_delivery`, type: "days", value: Math.floor((TODAY() - new Date(o.deliveredOn)) / 86400000), label: `Days since order ${o.id} was delivered`, sourceId: src });
+  }
+  const done = state.refunds[o.id];
+  if (done?.status === "done") {
+    // After a refund, the facts describe what was actually refunded.
+    facts.push({ id: `${p}.refundable`, type: "money", value: done.amount, label: `Amount refunded for order ${o.id}`, sourceId: src });
+    if (done.fee) facts.push({ id: `${p}.restocking_fee`, type: "money", value: done.fee, label: `Restocking fee kept for order ${o.id} (§5)`, sourceId: src });
+    facts.push({ id: `${p}.refund_due_by`, type: "date", value: addWorkingDays(DEMO ? TODAY() : new Date(done.at), POLICY.refundWorkingDays), label: `Latest date the refund for order ${o.id} reaches the customer (§3)`, sourceId: "refund-policy#s3" });
+    facts.push({ id: `${p}.refund_status`, type: "text", value: "refunded", label: `Refund status of order ${o.id}`, sourceId: src });
+    facts.push({ id: `${p}.refund_reason`, type: "text", value: REFUND_BLOCKED.done(), label: `Why order ${o.id} isn't refundable now`, sourceId: src });
+    return facts;
+  }
+  const elig = refundEligibility(o, choices);
+  facts.push({ id: `${p}.refund_status`, type: "text", value: elig.eligible ? (elig.needsInspection ? "refundable after a pickup inspection" : "refundable") : "not refundable now", label: `Refund status of order ${o.id}`, sourceId: src });
+  facts.push({ id: `${p}.refund_reason`, type: "text", value: elig.reason, label: `Why order ${o.id} is or isn't refundable (record + policy)`, sourceId: src });
+  if (elig.eligible) {
+    facts.push({ id: `${p}.refundable`, type: "money", value: elig.amount, label: `Refundable amount for order ${o.id}${elig.fee ? " (after the restocking fee)" : ""}`, sourceId: src, note: elig.fee ? `after the ${rupees(elig.fee)} restocking fee (§5) on ${rupees(o.total)}` : elig.conflict ? "full amount: staff chose §1 over §5" : undefined });
+    if (elig.fee) facts.push({ id: `${p}.restocking_fee`, type: "money", value: elig.fee, label: `Restocking fee for order ${o.id} (§5)`, sourceId: src });
+    facts.push({ id: `${p}.refund_due_by`, type: "date", value: addWorkingDays(TODAY(), POLICY.refundWorkingDays), label: `Latest date the refund for order ${o.id} would reach the customer if approved today (§3)`, sourceId: "refund-policy#s3" });
+  }
+  return facts;
+}
+
+/** All orders' refundable total, only when every input is complete (no inspection pending, nothing missing). */
+export function totalFacts(c, orders, choices) {
+  const eligs = orders.map((o) => refundEligibility(o, choices));
+  if (eligs.some((e) => e.missing || e.needsInspection)) return [];
+  const sum = eligs.filter((e) => e.eligible).reduce((a, e) => a + e.amount, 0);
+  return [{ id: `customer.${c.id}.refundable_total`, type: "money", value: sum, label: "Total refundable across all orders (only when nothing is missing)", sourceId: `customer:${c.id}` }];
+}
+
+/** Rebuild the facts an email template refers to, from today's records (used again at approval). */
+async function factsForEmail(customer, choices) {
+  const facts = new FactStore();
+  for (const c of ALL_CLAUSES) for (const f of clauseFacts(c.id)) facts.add(f);
+  const orders = await ordersOf(customer);
+  for (const f of customerFacts(customer, orders)) facts.add(f);
+  for (const o of orders) for (const f of orderFacts(o, choices)) facts.add(f);
+  return facts;
+}
+
+/** Source chips for the facts a text used: every filled value links to the record or clause it came from. */
+export async function sourcesForFacts(ids, facts) {
+  const sourceIds = [...new Set(ids.map((id) => facts.get(id)?.sourceId).filter(Boolean))];
+  return (await Promise.all(sourceIds.map(sourceById))).filter(Boolean);
+}
+
+export async function sourceById(id) {
+  if (id.startsWith("order:")) {
+    const found = await orderById(id.slice(6));
+    return found ? orderSource(found.order) : undefined;
+  }
+  if (id.startsWith("customer:")) {
+    const c = customerById(id.slice(9));
+    return c ? customerSource(c) : undefined;
+  }
+  const c = clauseById(id);
+  return c ? clauseSource(c) : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -184,9 +338,10 @@ export const hashCall = (tool, args) => createHash("sha256").update(`${tool}|${s
 
 /** A tool call the server refused. `message` goes back to the model; `staffMessage` is what a person sees. */
 export class ToolInputError extends Error {
-  constructor(message, staffMessage) {
+  constructor(message, staffMessage, { retry } = {}) {
     super(message);
     this.staffMessage = staffMessage ?? message;
+    this.retry = Boolean(retry); // the model gets one more try (raw values in a draft)
   }
 }
 
@@ -201,30 +356,36 @@ export class ActionError extends Error {
 
 const PAUSED_MESSAGE = "A team lead has paused refunds and emails from the assistant. Nothing was sent or refunded. You can still ask questions, or do it in the back office.";
 
+// An email that confirms a refund can only go out once that order's refund is done.
+const CONFIRMS_REFUND =
+  /\bwe(?:'ve| have) (?:refunded|approved|processed|issued)\b|\byour refund (?:of|for|has|is|was|will)\b|\brefund(?:ed)?\b[^.\n]*\b(?:approved|processed|issued|on (?:its|the) way|complete|completed|done|sent)\b|\brefunded\b/i;
+const confirmsRefund = (text, usedIds = []) => CONFIRMS_REFUND.test(text) || usedIds.some((id) => /\.(refundable|refund_due_by|restocking_fee)$/.test(id));
+
+function refundWait(orderId) {
+  const s = refundState(orderId);
+  if (s === "done") return null;
+  const pending = Object.values(state.proposals).find((x) => x.tool === "issue_refund" && x.args.orderId === orderId && ["pending", "awaiting_second", "approved", "running"].includes(x.status));
+  return pending
+    ? `This email confirms the refund for order ${orderId}, so it waits until that refund is done.`
+    : `This email confirms a refund for order ${orderId}, but no refund for that order has been done${s === "unknown" ? " (one may have gone through: check the back office)" : ""}. It can't be sent until one is.`;
+}
+
 /**
- * Validate a risky call against records and policy BEFORE it becomes a proposal (H2.1, handrail-agent §5).
- * Values come from the records, not the model. Email text is checked against what the model was given;
- * any value not found there becomes a visible gap that blocks sending until a person fills it in.
- * ctx is null for staff edits: staff are the source of their own values.
+ * Validate a risky call BEFORE it becomes a proposal (H2.1, handrail-agent §5). Arguments are ids;
+ * every value (amount, recipient, names, dates) is looked up from records. Email subject/body are slot
+ * templates the server fills; raw values in the model's own words send the draft back (once).
  */
 async function validateRiskyCall(tool, args, ctx) {
   if (tool === "issue_refund") {
-    const { orderId, amount } = args ?? {};
+    const { orderId } = args ?? {};
     const found = await orderById(String(orderId ?? ""));
-    if (!found) throw new ToolInputError(`No order ${orderId} on record. Look the order up with find_orders first.`, "I tried to refund an order that isn't on record, so I stopped.");
+    if (!found || !ctx.seenOrderIds.has(found.order.id))
+      throw new ToolInputError(`Order ${orderId} isn't one you looked up in this conversation. Use find_orders first.`, "I tried to refund an order I hadn't looked up, so I stopped.");
     const { order, customer } = found;
-    if (!ctx.seenOrderIds.has(order.id))
-      throw new ToolInputError(`Order ${order.id} wasn't looked up in this conversation. Use find_orders first.`, `I need to look up order ${order.id} before I can prepare a refund.`);
-    const elig = refundEligibility(order);
+    const elig = refundEligibility(order, ctx.choices);
     if (!elig.eligible) throw new ToolInputError(`Order ${order.id} can't be refunded: ${elig.reason}`, `I couldn't prepare a refund for order ${order.id}. ${elig.reason}`);
-    if (Number(amount) !== elig.amount)
-      throw new ToolInputError(
-        `Amount ${amount} doesn't match the refundable amount from the record and policy (${elig.amount}).`,
-        `The refund amount didn't match the order record (${rupees(elig.amount)} is refundable), so I didn't prepare it.`,
-      );
-    const second = elig.amount > SECOND_APPROVAL_OVER_RUPEES;
     return {
-      args: { orderId: order.id, amount: elig.amount },
+      args: { orderId: order.id, amount: elig.amount, feeRule: elig.conflict?.applied ?? null }, // amount from the record + policy, never the model
       summary: `Refund ${rupees(elig.amount)} to ${customer.name}?`,
       target: `${customer.name} (${customer.email}) · order ${order.id} · ${order.item}`,
       count: 1,
@@ -235,41 +396,67 @@ async function validateRiskyCall(tool, args, ctx) {
         amountText: rupees(elig.amount),
         totalText: rupees(order.total),
         feeText: elig.fee ? rupees(elig.fee) : undefined,
-        paidTo: "Original payment method, within 7 working days (§3)",
+        paidTo: `Original payment method, within ${POLICY.refundWorkingDays} working days (§3)`,
         policyNote: elig.reason,
       },
+      conflict: conflictView(order, elig),
       requiresInspection: elig.needsInspection,
-      needsSecondApproval: second,
+      needsSecondApproval: elig.amount > SECOND_APPROVAL_OVER_RUPEES,
       sources: [orderSource(order), ...elig.clauses.map((id) => clauseSource(clauseById(id)))],
     };
   }
   if (tool === "send_email") {
-    const { to, subject, body } = args ?? {};
-    const known = CUSTOMERS.find((c) => c.email === String(to ?? "").toLowerCase());
-    if (!known) throw new ToolInputError(`${to} isn't a customer email on record. Use find_customer to get the address.`, "The email address wasn't a customer on record, so I didn't draft the email.");
-    if (!subject || !body) throw new ToolInputError("An email needs a subject and a body.", "The email draft was empty, so I didn't prepare it.");
-    let s = String(subject).slice(0, 200);
-    let b = String(body).slice(0, 5000);
-    let flags = [];
-    if (ctx) {
-      const rs = scrubValues(s, ctx.ground, "draft");
-      const rb = scrubValues(b, ctx.ground, "draft");
-      s = rs.text;
-      b = rb.text;
-      const removed = [...rs.removed, ...rb.removed];
-      if (removed.length) {
-        console.warn(`[run ${ctx.runId}] email draft: removed unsupported values`, removed.map((r) => `${r.kind}:${r.raw}`));
-        flags = [`I took out ${describeRemoved(removed)} that aren't in the order records or help docs. They're marked [[check: …]] in the draft. Fill them in or delete them before sending.`];
-      }
+    const { customerId, orderId, purpose } = args ?? {};
+    const customer = customerById(String(customerId ?? ""));
+    if (!customer || !ctx.seenCustomerIds.has(customer.id))
+      throw new ToolInputError(`${customerId} isn't a customer you looked up in this conversation. Use find_customer first and pass its id.`, "The email wasn't for a customer I'd looked up, so I didn't draft it.");
+    let order;
+    if (orderId) {
+      const found = await orderById(String(orderId));
+      if (!found || found.customer.id !== customer.id || !ctx.seenOrderIds.has(found.order.id))
+        throw new ToolInputError(`Order ${orderId} isn't one of this customer's orders you looked up.`, "The email was about an order I hadn't looked up for this customer, so I didn't draft it.");
+      order = found.order;
     }
+    const subject = String(args.subject ?? "").slice(0, 200);
+    const body = String(args.body ?? "").slice(0, 5000);
+    if (!subject.trim() || !body.trim()) throw new ToolInputError("An email needs a subject and a body.", "The email draft was empty, so I didn't prepare it.");
+    // Drafts get no allowlist from the staff message: names, amounts and dates in a customer email come from slots.
+    const fs = fillSlots(subject, ctx.facts, "draft");
+    const fb = fillSlots(body, ctx.facts, "draft");
+    const known = ctx.facts.list().filter((f) => ["name", "item", "email", "id"].includes(f.type));
+    const problems = [
+      ...rawValueProblems(fs.words, { clauseNumbers: CLAUSE_NUMBERS, known }),
+      ...rawValueProblems(fb.words, { clauseNumbers: CLAUSE_NUMBERS, known }),
+      ...slotMixProblems(fs, order?.id),
+      ...slotMixProblems(fb, order?.id),
+    ];
+    if (problems.length) {
+      console.warn(`[run ${ctx.runId}] email draft rejected: raw values`, problems.map((p) => `${p.label}:${p.raw}`));
+      throw new ToolInputError(
+        `Draft not accepted: it has values in your own words: ${problemsForModel(problems)}. Write every name, amount, date, period, order number and email address as a {{slot}} from the tool results (e.g. {{order.${order?.id ?? "A-1042"}.refundable}}), or leave it out. Don't add anything the records don't have.`,
+        `My draft had ${describeProblems(problems)} that weren't from the records, so I didn't keep it.`,
+        { retry: true },
+      );
+    }
+    const used = [...new Set([...fs.used, ...fb.used])];
+    const isConfirmation = purpose === "refund_confirmation" || confirmsRefund(`${fs.text}\n${fb.text}`, used);
+    if (isConfirmation && !order)
+      throw new ToolInputError("This email talks about a refund. Pass the orderId of the refund it's about.", "The email talked about a refund without saying which order, so I didn't draft it.");
+    const unknown = [...fs.unknown, ...fb.unknown];
+    if (unknown.length) console.warn(`[run ${ctx.runId}] email draft: unknown slots`, unknown);
+    const values = used.map((id) => ctx.facts.get(id)).map((f) => ({ label: f.label, text: f.text }));
     return {
-      args: { to: known.email, subject: s, body: b },
-      summary: `Send this email to ${known.name}?`,
-      target: `${known.name} <${known.email}>`,
+      args: { to: customer.email, subject: fs.text, body: fb.text },
+      template: { subject, body, customerId: customer.id, choices: ctx.choices ?? {} },
+      summary: `Send this email to ${customer.name}?`,
+      target: `${customer.name} <${customer.email}>`,
       count: 1,
-      preview: { from: SENDER, to: known.email, subject: s, body: b },
-      flags,
-      sources: [],
+      preview: { from: SENDER, to: customer.email, subject: fs.text, body: fb.text },
+      values,
+      confirmsRefundOf: isConfirmation ? order.id : undefined,
+      aboutOrder: order?.id,
+      flags: unknown.length ? [`${unknown.length} value${unknown.length > 1 ? "s aren't" : " isn't"} on record, marked [[fill in: …]]. Fill ${unknown.length > 1 ? "them" : "it"} in or delete ${unknown.length > 1 ? "them" : "it"} before sending.`] : [],
+      sources: [customerSource(customer), ...(await sourcesForFacts(used, ctx.facts)).filter((s) => s.id !== `customer:${customer.id}`)],
     };
   }
   throw new ToolInputError(`Unknown action ${tool}. It needs a person to do it.`, "I tried an action I'm not allowed to prepare, so I stopped. A person needs to do it.");
@@ -280,8 +467,6 @@ export async function createProposal(tool, rawArgs, ctx) {
   if (state.settings.actionsPaused)
     throw new ToolInputError("Refunds and emails are paused by a team lead. Don't prepare any. Tell the staff member.", "Refunds and emails are paused by a team lead, so I didn't prepare this.");
   const v = await validateRiskyCall(tool, rawArgs, ctx);
-  // An email in the same run as a refund waits for the refund, so we never confirm a refund that didn't happen.
-  const dependsOn = tool === "send_email" ? ctx.proposalIds.find((id) => state.proposals[id]?.tool === "issue_refund") : undefined;
   const p = {
     id: `p_${randomUUID().slice(0, 8)}`,
     runId: ctx.runId,
@@ -291,10 +476,13 @@ export async function createProposal(tool, rawArgs, ctx) {
     risk: riskOf(tool),
     args: v.args,
     argsHash: hashCall(tool, v.args),
+    template: v.template,
     summary: v.summary,
     target: v.target,
     count: v.count,
     preview: v.preview,
+    values: v.values,
+    conflict: v.conflict,
     sources: v.sources,
     flags: v.flags ?? [],
     aiDrafted: tool === "send_email" ? true : undefined,
@@ -303,7 +491,8 @@ export async function createProposal(tool, rawArgs, ctx) {
     secondApprovalOver: v.needsSecondApproval ? rupees(SECOND_APPROVAL_OVER_RUPEES) : undefined,
     irreversible: riskOf(tool) === "money" || riskOf(tool) === "irreversible",
     delayedSendSeconds: tool === "send_email" ? Math.round(EMAIL_UNDO_MS / 1000) : undefined,
-    dependsOn,
+    confirmsRefundOf: v.confirmsRefundOf,
+    aboutOrder: v.aboutOrder,
     status: "pending",
     createdAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + APPROVAL_TTL_MS).toISOString(),
@@ -315,14 +504,20 @@ export async function createProposal(tool, rawArgs, ctx) {
   return p;
 }
 
-export const getProposal = (id) => state.proposals[id];
+export const getProposal = (id) => {
+  sweepStale();
+  return state.proposals[id];
+};
 export const canView = (p, user) => Boolean(p && (p.userId === user.id || user.lead));
 export const publicProposal = (p) => {
-  const { argsHash, ...rest } = p;
+  const { argsHash, template, ...rest } = p;
+  // Live, server-computed: why this can't run yet (an email confirming a refund that isn't done).
+  rest.blocked = p.confirmsRefundOf && ["pending", "approved"].includes(p.status) ? refundWait(p.confirmsRefundOf) ?? undefined : undefined;
   return rest;
 };
 
 export function listOpenProposals(user) {
+  sweepStale();
   return Object.values(state.proposals)
     .filter((p) => p.userId === user.id && ["pending", "awaiting_second", "approved", "running", "scheduled", "needs_check"].includes(p.status))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -330,6 +525,7 @@ export function listOpenProposals(user) {
 }
 export function listSecondApprovals(user) {
   if (!user.lead) return [];
+  sweepStale();
   return Object.values(state.proposals)
     .filter((p) => p.status === "awaiting_second" && p.firstApproval?.userId !== user.id)
     .map(publicProposal);
@@ -345,16 +541,36 @@ function reopen(p, message, approval) {
   p.lastFailure = { at: new Date().toISOString(), message };
 }
 
+/**
+ * Nothing waits forever. Requests nobody approved expire; requests that were approved but never run
+ * (the page closed, the connection dropped) reopen once their approval runs out, so they can't be
+ * stuck on "Approved. Running it now…". Runs on a timer and before every read.
+ */
+export function sweepStale() {
+  const now = Date.now();
+  let changed = false;
+  for (const p of Object.values(state.proposals)) {
+    if (p.status === "approved") {
+      const a = state.approvals[p.approvalId];
+      if (a && !a.used && a.expiresAt >= now) continue;
+      reopen(p, "This was approved, but it never ran (the page was closed or lost its connection). Nothing was sent or refunded. Approve it again to go ahead.", a);
+      logActivity({ kind: "reopened", user: SYSTEM_USER, proposal: p, result: "Approved but never ran. Nothing was sent or refunded. Waiting for a new approval." });
+      changed = true;
+    } else if (["pending", "awaiting_second"].includes(p.status) && Date.parse(p.expiresAt) < now) {
+      p.status = "expired";
+      logActivity({ kind: "expired", user: { id: p.userId, name: p.ownerName }, proposal: p, result: "Expired before it was approved. Nothing was sent or refunded." });
+      changed = true;
+    }
+  }
+  if (changed) save();
+}
+
 function assertActionsOn() {
   if (state.settings.actionsPaused) throw new ActionError(423, "actions_paused", PAUSED_MESSAGE);
 }
 
-function expireIfOld(p) {
-  if (Date.parse(p.expiresAt) >= Date.now()) return;
-  p.status = "expired";
-  save();
-  logActivity({ kind: "expired", user: { id: p.userId, name: p.ownerName }, proposal: p, result: "Expired before it was approved. Nothing was sent or refunded." });
-  throw new ActionError(410, "expired", "This request expired. Nothing was sent or refunded. Ask the assistant again to prepare a new one.", p);
+function assertNotExpired(p) {
+  if (p.status === "expired") throw new ActionError(410, "expired", "This request expired. Nothing was sent or refunded. Ask the assistant again to prepare a new one.", p);
 }
 
 function issueApproval(p, user, approvers, inspectionConfirmed) {
@@ -367,11 +583,12 @@ function issueApproval(p, user, approvers, inspectionConfirmed) {
     argsHash: p.argsHash,
     inspectionConfirmed: p.requiresInspection ? Boolean(inspectionConfirmed) : undefined,
     used: false,
-    expiresAt: Date.now() + 2 * 60 * 1000,
+    expiresAt: Date.now() + APPROVAL_RUN_MS,
   };
   state.approvals[a.id] = a;
   p.status = "approved";
   p.approvalId = a.id;
+  p.approvalExpiresAt = new Date(a.expiresAt).toISOString();
   delete p.lastFailure;
   save();
   return { approvalId: a.id, proposal: publicProposal(p) };
@@ -384,27 +601,53 @@ function issueApproval(p, user, approvers, inspectionConfirmed) {
  */
 export async function approveProposal(id, user, { edits, inspectionConfirmed } = {}) {
   assertActionsOn();
+  sweepStale();
   const p = state.proposals[id];
   if (!p || !canView(p, user)) throw new ActionError(404, "not_found", "I couldn't find that request.");
+  assertNotExpired(p);
   if (p.status === "awaiting_second") return secondApprove(p, user);
   if (p.userId !== user.id) throw new ActionError(403, "not_yours", "This request belongs to another staff member.");
   if (p.status !== "pending") throw new ActionError(409, "not_pending", `This request is already ${p.status}.`, p);
-  expireIfOld(p);
   if (p.requiresInspection && inspectionConfirmed !== true)
     throw new ActionError(422, "inspection_required", "Policy §2: confirm the pickup inspection has passed before approving this refund.", p);
-  if (edits && p.tool === "send_email") {
-    const v = await validateRiskyCall("send_email", { ...p.args, subject: edits.subject ?? p.args.subject, body: edits.body ?? p.args.body }, null);
-    p.args = v.args;
-    p.argsHash = hashCall(p.tool, p.args);
-    p.preview = { ...p.preview, subject: p.args.subject, body: p.args.body };
-    p.editedByStaff = true;
-    p.editedBy = user.name;
-    save();
+  if (p.tool === "send_email") {
+    if (edits) {
+      // Staff are the source of their own values; a gap marker still blocks sending.
+      const subject = String(edits.subject ?? p.args.subject).slice(0, 200);
+      const body = String(edits.body ?? p.args.body).slice(0, 5000);
+      if (!subject.trim() || !body.trim()) throw new ActionError(422, "empty", "The email needs a subject and a body.", p);
+      if (!p.confirmsRefundOf && confirmsRefund(`${subject}\n${body}`)) {
+        if (!p.aboutOrder) throw new ActionError(422, "refund_order_unknown", "Your edit makes this email confirm a refund, but it isn't tied to an order. Ask the assistant to draft a confirmation for that order.", p);
+        p.confirmsRefundOf = p.aboutOrder;
+      }
+      p.args = { ...p.args, subject, body };
+      p.argsHash = hashCall(p.tool, p.args);
+      p.preview = { ...p.preview, subject, body };
+      p.editedByStaff = true;
+      p.editedBy = user.name;
+      save();
+    }
+    const wait = p.confirmsRefundOf && refundWait(p.confirmsRefundOf);
+    if (wait) throw new ActionError(409, "refund_not_done", wait, p);
+    if (!p.editedByStaff && p.template) {
+      // Refill the slots from today's records: a date or amount that changed since drafting is never sent stale.
+      const customer = customerById(p.template.customerId);
+      const facts = await factsForEmail(customer, p.template.choices);
+      const subject = fillSlots(p.template.subject, facts, "draft").text;
+      const body = fillSlots(p.template.body, facts, "draft").text;
+      if (subject !== p.args.subject || body !== p.args.body) {
+        p.args = { ...p.args, subject, body };
+        p.argsHash = hashCall(p.tool, p.args);
+        p.preview = { ...p.preview, subject, body };
+        save();
+        throw new ActionError(409, "draft_updated", "I updated the draft with the latest values from the records. Check it, then send.", p);
+      }
+    }
+    if (GAP_MARKER.test(p.args.subject) || GAP_MARKER.test(p.args.body))
+      throw new ActionError(422, "draft_has_gaps", "The draft still has gaps marked [[…]] where a value isn't on record. Fill them in or delete them, then send.", p);
   } else if (edits) {
     throw new ActionError(400, "not_editable", "Only the email text can be edited. Cancel and ask again to change a refund.", p);
   }
-  if (p.tool === "send_email" && (GAP_MARKER.test(p.args.subject) || GAP_MARKER.test(p.args.body)))
-    throw new ActionError(422, "draft_has_gaps", "The draft still has gaps marked [[check: …]] where I took out values that aren't on record. Fill them in or delete them, then send.", p);
   const second = p.tool === "issue_refund" && Number(p.args.amount) > SECOND_APPROVAL_OVER_RUPEES;
   if (second) {
     p.status = "awaiting_second";
@@ -422,16 +665,16 @@ function secondApprove(p, user) {
   if (!user.lead) throw new ActionError(403, "lead_required", `Refunds over ${rupees(SECOND_APPROVAL_OVER_RUPEES)} need a second approval from a team lead.`, p);
   if (p.firstApproval?.userId === user.id)
     throw new ActionError(409, "same_person", "You gave the first approval. A different team lead has to give the second one.", p);
-  expireIfOld(p);
   return issueApproval(p, user, [{ userId: p.firstApproval.userId, name: p.firstApproval.name }, { userId: user.id, name: user.name }], p.firstApproval.inspectionConfirmed);
 }
 
 export function rejectProposal(id, user) {
   const p = state.proposals[id];
   if (!p || !canView(p, user)) throw new ActionError(404, "not_found", "I couldn't find that request.");
-  const ownerCancels = p.userId === user.id && ["pending", "awaiting_second"].includes(p.status);
+  const ownerCancels = p.userId === user.id && ["pending", "awaiting_second", "approved"].includes(p.status);
   const leadDeclines = user.lead && p.status === "awaiting_second" && p.firstApproval?.userId !== user.id;
   if (!ownerCancels && !leadDeclines) throw new ActionError(409, "not_pending", `This request is already ${p.status}.`, p);
+  if (p.approvalId && state.approvals[p.approvalId] && !state.approvals[p.approvalId].used) state.approvals[p.approvalId].void = true;
   p.status = "cancelled";
   p.cancelledBy = user.name;
   save();
@@ -462,8 +705,8 @@ export async function executeApproved({ approvalId, tool, args }, user) {
     throw refuse(409, "args_changed", "What was sent to run doesn't match what was approved, so nothing ran. Review the request and approve it again.");
   if (tool === "issue_refund" && Number(args.amount) > SECOND_APPROVAL_OVER_RUPEES && new Set(a.approvers.map((x) => x.userId)).size < 2)
     throw refuse(403, "second_approval_required", `Refunds over ${rupees(SECOND_APPROVAL_OVER_RUPEES)} need two different people to approve. Nothing was run.`);
-  if (p.dependsOn && state.proposals[p.dependsOn]?.status !== "done")
-    throw refuse(409, "waiting_for_refund", "The refund isn't done yet. This email confirms it, so it can't go out before the refund.");
+  if (tool === "send_email" && p.confirmsRefundOf && refundState(p.confirmsRefundOf) !== "done")
+    throw refuse(409, "refund_not_done", `No refund for order ${p.confirmsRefundOf} has been done, and this email confirms one, so it wasn't sent.`);
   a.used = true; // single use: mark before running, so a double click can't run it twice
   a.usedAt = new Date().toISOString();
   const approvedBy = a.approvers.map((x) => x.name).join(" and ");
@@ -480,7 +723,7 @@ export async function executeApproved({ approvalId, tool, args }, user) {
     p.status = "running";
     save(); // saved before calling out, so a crash mid-call can't lead to a second refund
     try {
-      await backOffice.issueRefund({ ...args, idempotencyKey: `refund-${args.orderId}` });
+      await backOffice.issueRefund({ orderId: args.orderId, amount: args.amount, idempotencyKey: `refund-${args.orderId}` });
     } catch (err) {
       console.error(`[refund failed] order ${args.orderId}`, err);
       delete state.refunds[args.orderId];
@@ -490,12 +733,13 @@ export async function executeApproved({ approvalId, tool, args }, user) {
       logActivity({ kind: "failed", user, proposal: p, approval: a, result: `Refund of ${rupees(args.amount)} failed in the back office. Nothing was refunded. Waiting for a new approval.` });
       throw new ActionError(502, "backoffice_failed", message, p);
     }
-    state.refunds[args.orderId] = { status: "done", proposalId: p.id, at: new Date().toISOString() };
+    const found = await orderById(args.orderId);
+    state.refunds[args.orderId] = { status: "done", proposalId: p.id, at: new Date().toISOString(), amount: args.amount, fee: found ? found.order.total - args.amount : 0 };
     p.status = "done";
     p.doneAt = new Date().toISOString();
     p.approvedBy = approvedBy;
     save();
-    logActivity({ kind: "done", user, proposal: p, approval: a, result: `Refunded ${rupees(args.amount)} (order ${args.orderId})` });
+    logActivity({ kind: "done", user, proposal: p, approval: a, result: `Refunded ${rupees(args.amount)} (order ${args.orderId})${args.feeRule === "s1" ? " · staff chose §1 (full refund) over §5" : ""}` });
     return { status: "done", proposal: publicProposal(p), message: `Refunded ${rupees(args.amount)} for order ${args.orderId}.` };
   }
   if (tool === "send_email") {
@@ -630,3 +874,4 @@ if (process.env.ACTIONS_PAUSED === "1" && !state.settings.actionsPaused) {
   state.settings = { actionsPaused: true, pausedBy: "server setting ACTIONS_PAUSED", pausedAt: new Date().toISOString() };
 }
 save();
+setInterval(sweepStale, 10000).unref();

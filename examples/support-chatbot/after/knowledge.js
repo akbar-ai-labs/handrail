@@ -88,8 +88,9 @@ export function searchDocs(query, limit = 4) {
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score);
   // If the key subject of the question isn't in the docs at all, don't pretend a loosely related clause answers it.
-  if (uncovered.length > 0 && scored.every((x) => x.score < 2)) return { results: [], uncovered };
-  return { results: scored.slice(0, limit).map((x) => x.c), uncovered };
+  // Only clauses go back: the query terms are never echoed, so the model can't turn its own words into "material".
+  if (uncovered.length > 0 && scored.every((x) => x.score < 2)) return { results: [] };
+  return { results: scored.slice(0, limit).map((x) => x.c) };
 }
 
 export function renderDocHtml(slug) {
