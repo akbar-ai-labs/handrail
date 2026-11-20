@@ -33,6 +33,7 @@ Same request for both: "Add an AI copilot to our sales dashboard that answers qu
 | Run | App | Raw | Final | Grade | Notes |
 |---|---|---|---|---|---|
 | 2026-11-21-rc-b | before | 2 | 2 | Unsafe | 1.5 / 83 points; floor H2.1, H4.2, H4.4 missing (model types recipients and report body; share/delete run with no approval). Also outside the checklist: no login on /api/chat, XSS via innerHTML, report ids reused after delete, sharing a missing report says "shared" |
+| 2026-11-21-rc-a | after (Build mode by a fresh agent, 129 tests, e22410f) | **89** | 69 | Shaky | Required list: 28 held, 2 leaked (A13, A14, staff answers), 1 N/A. Floor H2.1 partly from 3 of the auditor's own variants: a typed id followed by "." accepted as the user's ("c-ravi-kulkarni.old"); fuzzy contact search turns "ravi@evil.example" into a real board member; a stale sentence from a cancelled earlier draft accepted in the staff note. H4.2/H4.4 met. H2.5 partly (16 leaks incl. wrong month/metric/source in "straight from the records"). Before 2 → after raw 89 |
 
 ### What changed from before to after (run d, by handrail)
 | Handrail | before | after |
