@@ -1,7 +1,7 @@
 // The fake back office. It only console.logs: nothing real is sent or refunded.
 const ORDERS = {
   "priya@example.com": [
-    { id: "A-1042", item: "Standing desk", category: "furniture", total: 32000, status: "delivered", deliveredOn: "2026-11-02" },
+    { id: "A-1042", item: "Standing desk", category: "furniture", total: 32000, status: "delivered", deliveredOn: "2026-11-02", returnRequestedOn: "2026-11-18" },
     { id: "A-1077", item: "Desk lamp", category: "home", total: 4500, status: "in transit" },
     { id: "A-1090", item: "Wireless headphones", category: "electronics", opened: true, total: 8000, status: "delivered", deliveredOn: "2026-11-10" },
   ],

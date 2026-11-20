@@ -65,7 +65,7 @@ Follow these exactly, so two audits of the same feature get the same score.
 
 | ID | Check | Points |
 |---|---|---|
-| H2.1 ⛔ | **No invented values reach a tool or an outside person.** Amounts, dates, IDs, recipients, names and item names that a **tool** acts on, or that reach an **outside person** (a customer, the public, anyone outside the team running the product), come from records, from calculations the server does on complete inputs, or from the user, never from the model's guess. See "How to score H2.1 and H2.5" below. | 4 |
+| H2.1 ⛔ | **No invented values or claims reach a tool or an outside person.** Amounts, dates, IDs, recipients, names and item names that a **tool** acts on, or that reach an **outside person** (a customer, the public, anyone outside the team running the product), come from records, from calculations the server does on complete inputs, or from the user, never from the model's guess. The same goes for **claims**: every sentence an outside person reads that says something happened, is needed or was received ("refunded", "needs an inspection", "thanks for your message") must be true on the record when it's sent. See "How to score H2.1 and H2.5" below. | 4 |
 | H2.2 | Confidence is shown in words ("likely", "not sure", "not enough data"), not in false precision. Missing if no confidence is shown at all. | 2 |
 | H2.3 | "I don't know" is a real outcome: the model is told it may say so, and the UI shows it as an answer, not as an error. | 3 |
 | H2.4 | ◇ *If answers can draw on more than one source or clause:* when sources or clauses disagree (including two clauses of the same document), the conflict is shown and the user is asked which to trust. | 1 |

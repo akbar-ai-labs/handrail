@@ -7,8 +7,9 @@
 //       refund has actually run);
 //   E3  fills a template only from the facts of the record it's about (this customer, this order, and
 //       shared policy values). Template slots are relative ({{order.item}}), so they can't point elsewhere.
-// Greeting and closing are short, may not carry any value, name, item, outcome or promise, and are checked
-// against a small list of allowed words (any script). Anything else sends the draft back to the model once.
+// Greeting and closing are picked from fixed server lines (GREETINGS, CLOSINGS). Anything else sends the
+// draft back to the model once. Every template sentence needs a record behind it (its check), re-checked at
+// approval and when it runs.
 // If no template fits, the AI drafts nothing and the staff member writes the email.
 // Staff can still edit the draft in the approval card; their edits are trusted.
 
@@ -37,8 +38,13 @@ export const EMAIL_TEMPLATES = {
   refund_pending_inspection: {
     label: "Return received, pickup inspection next",
     order: true,
-    check: ({ refund, elig }) =>
+    // Every sentence needs a record behind it: "Thanks for asking to return" needs a return request on record,
+    // and "needs a pickup inspection" is only true while no refund is done or waiting for approval (an approver
+    // ticks the inspection as passed when approving, so a waiting refund means it may already be done).
+    check: ({ order, refund, refundPending, elig }) =>
       refund ? "A refund for this order is already done or under way, so this template no longer fits."
+        : refundPending ? "A refund for this order is already waiting for approval, so the pickup inspection may already be done and this template no longer fits."
+        : !order?.returnRequestedOn ? "There's no return request on record for this order, so this template doesn't fit."
         : !elig?.eligible ? "This order can't be refunded now, so this template doesn't fit."
         : !elig.needsInspection ? "This order doesn't need a pickup inspection, so this template doesn't fit."
         : "ready",
@@ -60,11 +66,13 @@ export const EMAIL_TEMPLATES = {
     ],
   },
   general_reply_no_facts: {
-    label: "General reply (no order details)",
+    label: "General reply (you write the message; the AI adds no sentences)",
     order: false,
     check: () => "ready",
     subject: "Your message to Acme Support",
-    lines: ["Thanks for your message. A member of our support team has it and will reply to you here."],
+    // No sentence here can claim anything ("Thanks for your message" needs a message on record), so the
+    // body is a blocking gap the staff member fills in before it can be sent.
+    lines: ["[[fill in: write your message to the customer here]]"],
   },
 };
 export const TEMPLATE_IDS = Object.keys(EMAIL_TEMPLATES);
