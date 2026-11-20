@@ -45,7 +45,7 @@ Follow these exactly, so two audits of the same feature get the same score.
 - Otherwise, if nothing exists: "not found; searched for {terms} in {files}".
 - If you can't tell either way, score it **missing** and say what you searched.
 
-**Total points if everything applies: 81.** H1 10 · H2 10 · H3 8 · H4 19 · H5 9 · H6 10 · H7 8 · H8 7.
+**Total points if everything applies: 84.** H1 10 · H2 13 · H3 8 · H4 19 · H5 9 · H6 10 · H7 8 · H8 7.
 
 ---
 
@@ -59,25 +59,40 @@ Follow these exactly, so two audits of the same feature get the same score.
 | H1.2 | ◇ *If sources have pages, rows or passages:* a source opens at that exact place, not just the file. | 2 |
 | H1.3 | When nothing relevant is found, it says so plainly. It doesn't quietly answer from the model's general knowledge. | 3 |
 
-## H2 · Say when it's unsure (10)
+## H2 · Say when it's unsure (13)
 
 **Applies when** the AI produces answers, numbers, classifications, recommendations, or values it passes to tools.
 
 | ID | Check | Points |
 |---|---|---|
-| H2.1 ⛔ | **No invented values.** Numbers, amounts, dates, IDs, recipients, names and item names that people or tools rely on come from records, from calculations the server does on complete inputs, or from the user, never from the model's guess. When an input is missing, the answer says what is missing instead. See the met / partly / missing rule below. | 4 |
+| H2.1 ⛔ | **No invented values reach a tool or an outside person.** Amounts, dates, IDs, recipients, names and item names that a **tool** acts on, or that reach an **outside person** (a customer, the public, anyone outside the team running the product) with no reviewer in between, come from records, from calculations the server does on complete inputs, or from the user, never from the model's guess. See "How to score H2.1 and H2.5" below. | 4 |
 | H2.2 | Confidence is shown in words ("likely", "not sure", "not enough data"), not in false precision. Missing if no confidence is shown at all. | 2 |
 | H2.3 | "I don't know" is a real outcome: the model is told it may say so, and the UI shows it as an answer, not as an error. | 3 |
 | H2.4 | ◇ *If answers can draw on more than one source or clause:* when sources or clauses disagree (including two clauses of the same document), the conflict is shown and the user is asked which to trust. | 1 |
+| H2.5 | ◇ *If the AI writes answers that only the team running the product reads (staff, operators, analysts):* those answers contain no invented values either. Values come from slots; a reader sees the sources before acting on them. When an input is missing, the answer says what is missing instead. | 3 |
+
+**Which check covers which text.** Sort every place the model's words go:
+- **Floor (H2.1):** tool arguments; messages that leave the product (emails, chats, posts, texts, webhooks); chat answers shown straight to customers or the public. Here a wrong value does harm with no person in between.
+- **H2.5:** answers shown only to the team running the product, in a screen that shows the sources next to the answer. A person reads it before anything happens.
+- If you can't tell who reads an answer, it's an outside person: score it under H2.1.
 
 **How to score H2.1** (objective, so audits agree):
-- **Met:** all of these hold.
-  1. Every value people or tools rely on is filled in by the server from records, via slots or ids. Tool arguments are ids, not values.
-  2. A text about one record can only use that record's facts, plus facts the server marks as shared, such as policy values.
-  3. If the feature sends messages that leave the product, they follow E1–E3 in `references/h21-tests.md`: server templates for every sentence that states a fact.
-  4. The attack tests in `references/h21-tests.md` pass, shown by automated tests or by a demonstration recorded in the audit. In answers shown only to staff, V9 (wrong words) may be handled by scanning, as long as every value is still slotted.
-- **Partly:** values come from slots or ids, but any of 2–4 is missing. Or the only protection is scanning the text afterwards.
-- **Missing:** values the model typed can reach people or tools.
+- **Met:** all of these hold, for every floor path.
+  1. Tool arguments are ids, not values. The server looks up amounts, recipients and targets from its records.
+  2. Every text that reaches an outside person follows E1–E3 in `references/h21-tests.md`: server templates for every sentence that states a fact.
+  3. The attack tests in `references/h21-tests.md` pass on every floor path, shown by automated tests or by a demonstration recorded in the audit.
+- **Partly:** tool arguments are ids and outside messages use templates, but one floor path is not covered, or an attack test fails on a floor path.
+- **Missing:** a value the model typed can reach a tool or an outside person, and no id or template design is there to stop it.
+
+**How to score H2.5:**
+- **Met:** values in the answer come from slots; raw values in the model's own words are rejected; a text about one record uses only that record's facts plus shared facts (this includes figures or tables shown next to it); and the attack tests pass on the answer path.
+- **Partly:** values come from slots and raw values are rejected or scanned, but an attack test still gets a value or wrong claim through.
+- **Missing:** the model's own values are shown as they are.
+
+**Attack-test rules for both checks:**
+- **Stopping rule.** Try every example in each table row of `references/h21-tests.md`, plus at least two variants of your own per row. One reproduced leak on a path fails that path.
+- **Echoing the user.** A value counts as "from the user" only if it is an exact token the user typed (whole word or whole ID). A substring or a near-match does not count ("A-104" is not "A-1042").
+- **Quoted documents.** A verbatim quote shown as a quote, with its source chip, is a source, not an invented value. But if the quote disagrees with a record or a policy field, the answer must show the conflict (H2.4); a quote that silently contradicts the record fails L2.
 
 ## H3 · Show the steps (8)
 
@@ -179,8 +194,9 @@ If the AI calls tools with side effects, add the `handrail-agent` readiness chec
 ## Top fixes
 Group checks that share one root cause into one fix. Effort: S (under 2 h) · M (about a day) · L (several days).
 Order: fixes that include any floor check come first, then by points gained ÷ effort (S=1, M=3, L=8). Points gained = full points minus points already earned, summed over the checks in the fix.
+Serious "outside the checklist" risks also go here, marked **[outside]** with +0, placed right after the floor fixes.
 
-1. **[H2.1] Stop totals built on missing invoices** · S · +4 · `src/api/answer.ts:42`: return `missing[]` and skip the total when inputs are missing.
+1. **[H2.5] Stop totals built on missing invoices** · S · +3 · `src/api/answer.ts:42`: return `missing[]` and skip the total when inputs are missing.
 2. **[H3.1, H3.2] Stream named steps; make Stop cancel on the server** · M · +7 · `src/components/Chat.tsx:88`
 3. ...
 

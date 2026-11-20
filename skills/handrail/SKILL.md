@@ -35,7 +35,7 @@ There are eight handrails:
 Detailed guidance:
 - `references/checklist.md`: the checks, the points and the 0–100 score
 - `references/patterns.md`: how to build each handrail (data shapes, UI states, how to test)
-- `references/h21-tests.md`: the attack tests that decide whether "no invented values" is met
+- `references/h21-tests.md`: the attack tests for "no invented values" (H2.1 for tools and outside people, H2.5 for team-only answers)
 - the `handrail-copy` skill: wording for these moments
 - the `handrail-agent` skill: back-end agents with no UI of their own
 
@@ -65,7 +65,7 @@ From this, decide which handrails apply, using the "Applies when" lines in `refe
 Trust features need data the UI can show. In this order:
 1. Make the AI step return the **answer envelope** (`references/patterns.md`): status, answer, sources, confidence, missing, conflicts.
 2. Add server-side validation: drop sources the model wasn't given, and remove numbers built from missing inputs.
-3. **Slot, don't scrub:** values the user or a tool will rely on (amounts, dates, IDs, recipients, names) come from server-owned facts that the model refers to by id. Tool arguments are ids, not values. Messages that leave the product (emails, chats) use **server templates** for every sentence that states a fact. See `references/patterns.md` and the attack tests in `references/h21-tests.md`.
+3. **Slot, don't scrub:** values the user or a tool will rely on (amounts, dates, IDs, recipients, names) come from server-owned facts that the model refers to by id. Tool arguments are ids, not values. Messages that leave the product (emails, chats) and answers shown straight to customers use **server templates** for every sentence that states a fact; that's the floor (H2.1). Answers only your own team reads use slots, scanning and visible sources (H2.5). See `references/patterns.md` and the attack tests in `references/h21-tests.md`.
 4. If there are risky tools, add the **risk map** and the **propose → approve → execute** flow with **server-side enforcement**. Never rely on the UI alone.
 5. Stream **named progress steps** and support **cancel** if runs are slow.
 6. Map every failure type to its own state.

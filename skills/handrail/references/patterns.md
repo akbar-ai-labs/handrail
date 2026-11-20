@@ -18,7 +18,7 @@ type AiAnswer = {
   answer: string;                 // plain text or markdown shown to the user
   sources: Source[];              // what the answer is based on (H1)
   confidence: "high" | "likely" | "unsure";   // words, not percentages (H2.2)
-  missing: string[];              // inputs that were needed but not found (H2.1)
+  missing: string[];              // inputs that were needed but not found (H2.1, H2.5)
   conflicts?: { claim: string; sources: Source[] }[];  // H2.4
   followUps?: string[];           // suggested next steps or questions
 };
@@ -38,14 +38,14 @@ type Source = {
 
 **Server-side checks before returning to the UI:**
 - Every `sources[].id` must exist in the material actually given to the model. Drop any that don't; the model can invent citations.
-- If `missing` isn't empty, remove any number computed from the missing inputs (H2.1).
+- If `missing` isn't empty, remove any number computed from the missing inputs (H2.1, H2.5).
 - If the envelope fails validation, return a `partial` or `not_found` state. Never return the raw model text.
 
-## Values: slot, don't scrub (H2.1)
+## Values: slot, don't scrub (H2.1, H2.5)
 
 **Don't let the model type values.** Numbers, amounts, dates, IDs, email addresses and names that matter must come from data, not from the model's text.
 
-Scanning model text for invented values afterwards ("scrubbing") always leaks. There is always another format ("48h", "by the 25th", "twelve lakh", a single first name), and a model can echo its own guesses back through tool inputs. A scrubber alone can only earn **partly** on H2.1.
+Scanning model text for invented values afterwards ("scrubbing") always leaks. There is always another format ("48h", "by the 25th", "twelve lakh", a single first name), and a model can echo its own guesses back through tool inputs. A scrubber alone can only earn **partly**. Where the text reaches a tool or an outside person (H2.1, the floor), use ids and templates; scanning is a backup there, never the protection. In answers only your own team reads (H2.5), slots plus scanning plus visible sources is the usual design, and every leak still costs points.
 
 **The pattern that works:**
 
@@ -92,7 +92,7 @@ const TEMPLATES = {
 
 ### The attack tests
 
-`references/h21-tests.md` lists the attacks H2.1 has to withstand. Turn them into automated tests with a test double that outputs each attack.
+`references/h21-tests.md` lists the attacks H2.1 and H2.5 have to withstand, path by path. Turn them into automated tests with a test double that outputs each attack.
 
 **Check:** ask the model (or a test double) to include a value that isn't on record, a value from the wrong order, and a value in an odd format ("48h", "twelve"). None may reach the user or a tool.
 
