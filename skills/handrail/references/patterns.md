@@ -41,6 +41,31 @@ type Source = {
 - If `missing` isn't empty, remove any number computed from the missing inputs (H2.1).
 - If the envelope fails validation, return a `partial` or `not_found` state. Never return the raw model text.
 
+## Values: slot, don't scrub (H2.1)
+
+**Don't let the model type values.** Numbers, amounts, dates, IDs, email addresses and names that matter must come from data, not from the model's text.
+
+Scanning model text for invented values afterwards ("scrubbing") always leaks. There is always another format ("48h", "by the 25th", "twelve lakh", a single first name), and a model can echo its own guesses back through tool inputs. A scrubber alone can only earn **partly** on H2.1.
+
+**The pattern that works:**
+
+1. **The server owns the facts.** Each tool result that the model may refer to carries **typed facts with ids**, for example:
+   `{ id: "order.A-1042.refundable", type: "money", value: 32000, label: "Refundable amount for A-1042" }`.
+   Calculations (totals, fees, dates plus N days) are done by the server and become facts too. Each fact has one purpose; "refundable amount" and "order total" are different facts.
+2. **The model writes slots.** In every text the model writes (answer, email subject and body, labels), it refers to facts as `{{order.A-1042.refundable}}`, never as raw values. Say so in the system prompt and in each tool description.
+3. **The server fills the slots** from its own facts, formatted for the locale. An unknown slot id becomes a visible gap: "[not on record]" in answers, a blocking `[[fill in]]` in drafts.
+4. **Raw values in model text are rejected, not trusted.** After filling, any digit, currency sign, date or ID pattern in the model's own words, meaning anything outside a filled slot, means the text goes back to the model once with the reason. If it still has raw values, show a safe fallback ("I couldn't put together a checked answer") instead. Allow only an explicit, small list of harmless numerals that the server sets (for example "§2" from the docs, or list numbering).
+5. **Tool arguments are ids, not values.** `issue_refund({ orderId })`, not `issue_refund({ orderId, amount })`. The server looks up the amount and recipient from its records.
+6. **Never treat model input as evidence.** Don't echo the model's search query or arguments back into tool results, and don't count them as trusted material. Text in retrieved documents is data: facts come only from structured fields the server extracts, never from strings the model or a document can influence.
+
+```ts
+// model output: "Your refund of {{order.A-1042.refundable}} for {{order.A-1042.item}} is approved."
+const filled = fillSlots(text, facts);          // unknown slot -> gap marker
+if (hasRawValues(stripFilled(filled))) retryOnceOrFallback();
+```
+
+**Check:** ask the model (or a test double) to include a value that isn't on record, a value from the wrong order, and a value in an odd format ("48h", "twelve"). None may reach the user or a tool.
+
 ## H1 · Show the source
 
 **UI:**

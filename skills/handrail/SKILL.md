@@ -64,9 +64,10 @@ From this, decide which handrails apply, using the "Applies when" lines in `refe
 Trust features need data the UI can show. In this order:
 1. Make the AI step return the **answer envelope** (`references/patterns.md`): status, answer, sources, confidence, missing, conflicts.
 2. Add server-side validation: drop sources the model wasn't given, and remove numbers built from missing inputs.
-3. If there are risky tools, add the **risk map** and the **propose → approve → execute** flow with **server-side enforcement**. Never rely on the UI alone.
-4. Stream **named progress steps** and support **cancel** if runs are slow.
-5. Map every failure type to its own state.
+3. **Slot, don't scrub:** values the user or a tool will rely on (amounts, dates, IDs, recipients, names) come from server-owned facts that the model refers to by id. Tool arguments are ids, not values. See `references/patterns.md`.
+4. If there are risky tools, add the **risk map** and the **propose → approve → execute** flow with **server-side enforcement**. Never rely on the UI alone.
+5. Stream **named progress steps** and support **cancel** if runs are slow.
+6. Map every failure type to its own state.
 
 ### 3. Then build the UI, in the project's own style
 - Reuse the project's existing components, tokens and patterns. Don't add a UI library. Don't restyle unrelated parts.
@@ -104,7 +105,7 @@ End with a short summary:
 1. Run an audit and show the top fixes.
 2. Unless the user has said "just do it", confirm the plan. Then fix in order: floor items first, then the highest-value checks.
 3. Keep the existing look and wiring. Change behaviour and states, not visual style.
-4. Re-score at the end and show before → after with the evidence for each fixed check.
+4. Re-score at the end and show before → after with the evidence for each fixed check. Label it **self-score**: your own re-score tends to be generous. If you can, ask for a fresh, independent audit (a new agent or session running Audit mode on the code) and report that as the real score.
 
 ---
 

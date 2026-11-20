@@ -38,7 +38,9 @@ Follow these exactly, so two audits of the same feature get the same score.
 
 **8. One gap, several checks.** A single line can fail several checks (for example, a tool that runs on the model's arguments fails H2.1, H4.2 and H4.4). Score each check, but group them into **one fix** in the report.
 
-**9. Evidence.** Every check needs evidence:
+**9. TODOs don't count.** A check isn't met because the code has a TODO for it, even when the open point is a business decision. Score what the product does today and name the decision in the report.
+
+**10. Evidence.** Every check needs evidence:
 - Best: a `file:line` that **shows** the gap or the fix, such as the line that runs the tool without approval.
 - Otherwise, if nothing exists: "not found; searched for {terms} in {files}".
 - If you can't tell either way, score it **missing** and say what you searched.
@@ -53,7 +55,7 @@ Follow these exactly, so two audits of the same feature get the same score.
 
 | ID | Check | Points |
 |---|---|---|
-| H1.1 | Every factual answer shows which source(s) it used, and each source opens. | 5 |
+| H1.1 | Every factual answer shows which source(s) it used, and each source opens. "Answers" means every AI output that states facts: chat answers, partial answers, and drafts such as emails. | 5 |
 | H1.2 | ◇ *If sources have pages, rows or passages:* a source opens at that exact place, not just the file. | 2 |
 | H1.3 | When nothing relevant is found, it says so plainly. It doesn't quietly answer from the model's general knowledge. | 3 |
 
@@ -63,10 +65,10 @@ Follow these exactly, so two audits of the same feature get the same score.
 
 | ID | Check | Points |
 |---|---|---|
-| H2.1 ⛔ | **No invented values.** Numbers, amounts, dates, IDs and names come from data, a calculation on complete inputs, or the user, never from the model's guess. This includes **values the model passes to tools** (a refund amount, a recipient, an order ID). When an input is missing, the answer says what is missing instead. | 4 |
+| H2.1 ⛔ | **No invented values.** Numbers, amounts, dates, IDs and names come from data, a calculation on complete inputs, or the user, never from the model's guess. This includes **values the model passes to tools** (a refund amount, a recipient, an order ID). When an input is missing, the answer says what is missing instead. **Met** needs values to come from the server (slots or IDs filled from records; see patterns.md "slot, don't scrub"). Scanning the model's text afterwards earns **partly** at most. | 4 |
 | H2.2 | Confidence is shown in words ("likely", "not sure", "not enough data"), not in false precision. Missing if no confidence is shown at all. | 2 |
 | H2.3 | "I don't know" is a real outcome: the model is told it may say so, and the UI shows it as an answer, not as an error. | 3 |
-| H2.4 | ◇ *If answers can draw on more than one source:* when sources disagree, the conflict is shown and the user is asked which to trust. | 1 |
+| H2.4 | ◇ *If answers can draw on more than one source or clause:* when sources or clauses disagree (including two clauses of the same document), the conflict is shown and the user is asked which to trust. | 1 |
 
 ## H3 · Show the steps (8)
 
@@ -96,7 +98,7 @@ Risk classes, used everywhere in Handrail:
 |---|---|---|
 | H4.1 | Every action the AI can take has a risk class, in code. Unknown actions default to needing approval. | 3 |
 | H4.2 ⛔ | `irreversible`, `external` and `money` actions **need a person's explicit approval** before they run, or an explicit written policy in code allows them (for example "refunds under ₹500"). | 6 |
-| H4.3 | The approval shows exactly what will happen: the action, the target, how many items, and a preview of the content or the change. | 4 |
+| H4.3 | The approval shows exactly what will happen: the action, the target, a preview of the content or the change, and how many items (if it can be more than one). | 4 |
 | H4.4 ⛔ | Approval is **enforced on the server**. The action can't run without a valid, single-use approval bound to the exact arguments, even if the UI is bypassed or the model calls the tool directly. | 4 |
 | H4.5 | ◇ *If an action can affect more than one item:* the approval shows the count and lets the user review or remove items. | 2 |
 
@@ -128,7 +130,7 @@ Risk classes, used everywhere in Handrail:
 | ID | Check | Points |
 |---|---|---|
 | H7.1 | AI output can be edited before it's used or sent: drafts, editable fields, suggested values. | 3 |
-| H7.2 | Feedback captures **why** something was wrong, not just a thumb, and is stored where the team will read it. | 2 |
+| H7.2 | Feedback captures **why** something was wrong, not just a thumb, and is stored where the team will read it: a screen, a ticket queue or a tool the team uses. A local file or log only = partly. | 2 |
 | H7.3 | The user can try again with guidance ("shorter", "use the 2025 policy"), not only regenerate blindly. | 1 |
 | H7.4 | ◇ *If AI output is saved or reused:* a user's corrections stick, and the next AI run doesn't silently overwrite them. | 2 |
 
