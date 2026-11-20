@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Report · Brightleaf</title><link rel="stylesheet" href="/style.css" /></head>
+<body>
+  <p><a href="/">← Sales copilot</a></p>
+  <h1 id="title">Report</h1>
+  <p><span class="tag ai">Prepared with AI</span> <span id="meta" class="small muted"></span></p>
+  <div id="state"></div>
+  <table id="table"></table>
+  <div id="lines"></div>
+  <div id="sources" class="sources"></div>
+  <script type="module">
+    const id = new URLSearchParams(location.search).get("id");
+    const r = await fetch(`/api/reports/${encodeURIComponent(id)}`);
+    const data = await r.json();
+    const $ = (x) => document.getElementById(x);
+    if (!r.ok) { $("state").textContent = data.message; }
+    else {
+      $("title").textContent = data.title;
+      $("meta").textContent = `${data.createdBy === "ai" ? "Saved by the AI copilot" : "Saved by you"} · title ${data.titleBy === "person" ? "set by you" : "from the template"} · figures read from the records just now`;
+      if (data.trashed) $("state").textContent = "This report is in Deleted reports. Restore it from the copilot page.";
+      const head = document.createElement("tr");
+      for (const c of ["Region", ...data.table.columns]) { const th = document.createElement("th"); th.textContent = c; head.append(th); }
+      $("table").append(head);
+      for (const row of data.table.rows) {
+        const tr = document.createElement("tr");
+        for (const v of [row.region, ...row.cells]) { const td = document.createElement("td"); td.textContent = v ?? "missing"; tr.append(td); }
+        $("table").append(tr);
+      }
+      for (const l of data.lines) { const p = document.createElement("p"); p.textContent = l.text; $("lines").append(p); }
+      for (const s of data.sources) { const a = document.createElement("a"); a.href = s.url; a.textContent = `${s.title} · ${s.locator}`; $("sources").append(a); }
+    }
+  </script>
+</body>
+</html>

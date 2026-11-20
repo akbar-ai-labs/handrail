@@ -1,0 +1,7 @@
+{
+  "note": "Demo sign-in users (made up). Demo sign-in refuses to run when NODE_ENV=production.",
+  "users": [
+    { "id": "u-asha", "name": "Asha Menon", "firstName": "Asha", "email": "asha.menon@brightleaf.example", "role": "lead" },
+    { "id": "u-vikram", "name": "Vikram Shah", "firstName": "Vikram", "email": "vikram.shah@brightleaf.example", "role": "analyst" }
+  ]
+}

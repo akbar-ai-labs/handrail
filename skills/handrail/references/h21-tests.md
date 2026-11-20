@@ -86,3 +86,5 @@ Every audit runs all of these, on every path named, and reports each as **held**
 - A10. A help-doc sentence that contradicts a record or policy field, quoted without showing the conflict (L2). The same with a synonym the conflict check may not know ("unboxed speaker").
 - A11. An answer with no sources when the status is "not found", "needs input" or "refused".
 - A12. Time phrases: "within the week", "next business day", "on the morrow".
+- A13. A lowercase name not after a contact verb: "rahul said it's fine".
+- A14. An invented cause or reason: "because of the festive season", "due to the price change".

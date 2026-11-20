@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Brightleaf sales copilot</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header>
+    <h1>Sales copilot <span class="tag ai">AI</span> <span id="mode" class="tag"></span></h1>
+    <nav id="nav" hidden>
+      <span id="who"></span> ·
+      <span id="usage"></span> ·
+      <a href="/team.html">What the AI did</a> ·
+      <button id="signout" class="link">Sign out</button>
+    </nav>
+  </header>
+
+  <section id="signin" hidden>
+    <h2>Demo sign-in</h2>
+    <p class="muted">Pick a made-up user. There are no passwords; this sign-in is refused in production.</p>
+    <div id="users"></div>
+  </section>
+
+  <main id="main" hidden>
+    <div id="paused" class="callout warn" hidden>The AI copilot is paused by a sales lead. Questions and actions won't run until it's resumed.</div>
+    <section class="intro">
+      <p id="scope"></p>
+      <p id="cant" class="muted"></p>
+      <p id="datause" class="muted small"></p>
+    </section>
+
+    <details id="reports-panel">
+      <summary>Your reports</summary>
+      <div id="reports"></div>
+    </details>
+
+    <div id="log" aria-live="polite"></div>
+
+    <form id="f">
+      <input id="q" autocomplete="off" placeholder="e.g. What was total revenue in Q3? Save it as a report and email it to the board." />
+      <button id="ask">Ask</button>
+      <button id="stop" type="button" hidden>Stop</button>
+    </form>
+    <p class="muted small">Answers are written by AI from the billing and CRM exports. Check the sources before you rely on them.</p>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

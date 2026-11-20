@@ -1,0 +1,10 @@
+{
+  "note": "Fake company directory (made up). Reports can only be emailed to people in this list. Nothing is really sent.",
+  "contacts": [
+    { "id": "c-asha-menon", "name": "Asha Menon", "firstName": "Asha", "email": "asha.menon@brightleaf.example", "group": "sales", "external": false },
+    { "id": "c-vikram-shah", "name": "Vikram Shah", "firstName": "Vikram", "email": "vikram.shah@brightleaf.example", "group": "sales", "external": false },
+    { "id": "c-meera-iyer", "name": "Meera Iyer", "firstName": "Meera", "email": "meera.iyer@brightleaf.example", "group": "finance", "external": false },
+    { "id": "c-ravi-kulkarni", "name": "Ravi Kulkarni", "firstName": "Ravi", "email": "ravi.kulkarni@board.example", "group": "board", "external": true },
+    { "id": "c-lena-fischer", "name": "Lena Fischer", "firstName": "Lena", "email": "lena.fischer@board.example", "group": "board", "external": true }
+  ]
+}

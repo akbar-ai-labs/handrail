@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>What the AI did · Brightleaf</title><link rel="stylesheet" href="/style.css" /></head>
+<body>
+  <p><a href="/">← Sales copilot</a></p>
+  <h1>What the AI did</h1>
+  <div id="pause" class="row"></div>
+  <h2>Activity</h2>
+  <p class="small muted">Every action the copilot took or proposed, who it was for, and what allowed it. This list is append-only.</p>
+  <table id="activity"><tr><th>When</th><th>Who</th><th>On behalf of</th><th>Action</th><th>Risk</th><th>Target</th><th>Allowed by</th><th>Result</th></tr></table>
+  <h2>Fake outbox</h2>
+  <p class="small muted">Emails "sent" by the demo land here. Nothing really leaves this computer.</p>
+  <div id="outbox"></div>
+  <h2>Feedback on answers</h2>
+  <div id="feedback"></div>
+  <script type="module">
+    const $ = (x) => document.getElementById(x);
+    const td = (v) => { const c = document.createElement("td"); c.textContent = v ?? ""; return c; };
+    const me = await (await fetch("/api/me")).json();
+    if (me.error) { document.body.textContent = "Sign in on the copilot page first."; }
+    else {
+      if (me.user.role === "lead") {
+        const b = document.createElement("button");
+        const draw = (p) => { b.textContent = p ? "Resume the AI copilot" : "Pause the AI copilot (stops runs and holds unsent emails)"; };
+        let paused = me.paused; draw(paused);
+        b.onclick = async () => { paused = !paused; await fetch("/api/admin/pause", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ paused }) }); draw(paused); };
+        $("pause").append(b);
+      }
+      for (const a of await (await fetch("/api/activity")).json()) {
+        const tr = document.createElement("tr");
+        [new Date(a.time).toLocaleString(), a.actor, a.onBehalfOf, a.action, a.risk, a.target, a.allowedBy ?? "—", a.result].forEach((v) => tr.append(td(v)));
+        $("activity").append(tr);
+      }
+      for (const m of await (await fetch("/api/outbox")).json()) {
+        const d = document.createElement("details");
+        const s = document.createElement("summary");
+        s.textContent = `${new Date(m.sentAt).toLocaleString()} · to ${m.to.name} <${m.to.email}> · ${m.subject}`;
+        d.append(s);
+        for (const l of m.lines) { const p = document.createElement("p"); p.textContent = l.text; d.append(p); }
+        $("outbox").append(d);
+      }
+      const fb = await (await fetch("/api/feedback")).json();
+      if (!fb.length) $("feedback").textContent = "No feedback yet.";
+      for (const f of fb) {
+        const d = document.createElement("div"); d.className = "card small";
+        d.textContent = `${new Date(f.time).toLocaleString()} · ${f.userName} · ${f.reason.replaceAll("_", " ")}${f.note ? ` · "${f.note}"` : ""}\nQ: ${f.question}\nA: ${f.answer}`;
+        d.style.whiteSpace = "pre-wrap";
+        $("feedback").append(d);
+      }
+    }
+  </script>
+</body>
+</html>

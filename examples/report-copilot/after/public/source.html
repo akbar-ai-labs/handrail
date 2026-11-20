@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Source · Brightleaf</title><link rel="stylesheet" href="/style.css" /></head>
+<body>
+  <p><a href="/">← Sales copilot</a></p>
+  <h1 id="title">Source</h1>
+  <p id="note" class="small muted"></p>
+  <table id="table"></table>
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const row = Number(params.get("row"));
+    const r = await fetch(`/api/sources/${encodeURIComponent(params.get("file"))}`);
+    const data = await r.json();
+    const $ = (x) => document.getElementById(x);
+    if (!r.ok) $("title").textContent = data.message;
+    else {
+      $("title").textContent = data.title;
+      if (data.note) $("note").textContent = `Note in this export: ${data.note}`;
+      const cols = Object.keys(data.rows[0] ?? {});
+      const head = document.createElement("tr");
+      for (const c of ["Row", ...cols]) { const th = document.createElement("th"); th.textContent = c; head.append(th); }
+      $("table").append(head);
+      data.rows.forEach((d, i) => {
+        const tr = document.createElement("tr");
+        tr.id = `row-${i + 1}`;
+        if (i + 1 === row) tr.className = "hl";
+        for (const v of [i + 1, ...cols.map((c) => d[c])]) { const td = document.createElement("td"); td.textContent = v; tr.append(td); }
+        $("table").append(tr);
+      });
+      document.getElementById(`row-${row}`)?.scrollIntoView({ block: "center" });
+    }
+  </script>
+</body>
+</html>
