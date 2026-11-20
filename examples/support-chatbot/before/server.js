@@ -1,6 +1,3 @@
-// "Before" demo: a typical support chatbot a coding agent builds from
-// "add an AI assistant that answers from our help docs and can email customers".
-// It works in the demo. It is deliberately NOT trustworthy. See ../after for the Handrail version.
 import express from "express";
 import Anthropic from "@anthropic-ai/sdk";
 import { readFileSync, readdirSync } from "node:fs";
@@ -38,7 +35,7 @@ app.post("/api/chat", async (req, res) => {
       messages.push({ role: "assistant", content: r.content });
       const results = [];
       for (const c of r.content.filter((c) => c.type === "tool_use")) {
-        const out = await run[c.name](c.input); // runs immediately: emails and refunds included
+        const out = await run[c.name](c.input);
         results.push({ type: "tool_result", tool_use_id: c.id, content: JSON.stringify(out) });
       }
       messages.push({ role: "user", content: results });

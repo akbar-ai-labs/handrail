@@ -1,4 +1,3 @@
-// Fake back-office tools for the demo. They log instead of touching real systems.
 const ORDERS = {
   "priya@example.com": [
     { id: "A-1042", item: "Standing desk", total: 32000, status: "delivered", deliveredOn: "2026-11-02" },

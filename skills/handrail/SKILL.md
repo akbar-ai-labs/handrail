@@ -91,16 +91,13 @@ End with a short summary:
 
 ## Audit mode
 
-1. Find the AI feature: look for model calls and for the routes and components that show their output. If there are several features, list them and audit each separately.
-2. Map it (Build step 1).
-3. Score every applicable check from `references/checklist.md`. Each check needs evidence: `file:line`, a screenshot, or "not found after searching for X".
-   - If a URL or a running app is available and you can use a browser, also test it live: ask an unanswerable question, press Stop, trigger an error.
-4. Write the report in the format at the end of `references/checklist.md`:
-   - the score and grade;
-   - floor items first;
-   - then the **top fixes ordered by trust gained per hour of work**;
-   - then the per-handrail detail.
-5. Change no code in audit mode.
+1. **Find the feature.** Look for model calls and for the routes and components that show their output. One feature is one place where people use the AI, including the tools it calls from there. If there are several features, list them and audit each separately.
+2. **Map it** (Build step 1).
+3. **Score it.** Follow the scoring rules in `references/checklist.md` exactly: N/A handrails and N/A checks, met/partly/missing, halves, floor cap. Every check needs evidence. Prefer the `file:line` that shows the gap.
+4. **Look past the checklist.** Note serious risks Handrail doesn't score: data anyone can reach without an identity check, actions that break the business's own written rules, secrets exposed to the model, prompt injection paths. If the AI can call tools with side effects, also run the readiness check from the `handrail-agent` skill and list every "no" here.
+5. **Live testing is optional and safe.** Only test a running app or URL the user gave you. Don't start the app yourself unless asked. **Never trigger actions with side effects while testing** (no real emails, payments or deletes). Safe probes: ask a question the data can't answer; remove an input; press Stop; ask for something out of scope.
+6. **Write the report** in the format at the end of `references/checklist.md`: score, floor, outside the checklist, top fixes grouped by root cause with effort, per-handrail detail, arithmetic.
+7. **Change no code** in audit mode.
 
 ## Fix mode
 
