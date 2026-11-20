@@ -349,13 +349,18 @@ function factsForTemplate(customer, order, choices) {
 /** Split text into sentences (and lines), for comparing a staff edit with the AI draft. */
 const sentences = (s) => String(s ?? "").split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
 
+/** Just the words, for comparison: case, spacing, punctuation and look-alike characters don't count. */
+const words = (s) => ` ${String(s ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+
 /**
  * The AI-drafted sentences that state something and that a staff edit kept word for word. Staff own the
  * sentences they wrote or changed; the ones they kept are still the AI's and must still be true (E2).
+ * Compared as word sequences, so changing only spaces, full stops or capitals doesn't make a sentence the
+ * staff member's (audit m).
  */
 function keptClaims(p) {
-  const staff = new Set(sentences(`${p.args.subject}\n${p.args.body}`));
-  return (p.claims ?? []).filter((c) => staff.has(c));
+  const staff = words(`${p.args.subject}\n${p.args.body}`);
+  return (p.claims ?? []).filter((c) => words(c).trim() && staff.includes(words(c)));
 }
 
 /** What a template's precondition looks at, from the records and saved state. */

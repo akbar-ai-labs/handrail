@@ -252,3 +252,24 @@ test("audit l: a kept AI sentence must still be true; a staff-written one is the
   assert.ok(ok.approvalId);
   assert.ok(A.getProposal(rewritten.id).args.body.endsWith(AI_LINE)); // kept even when staff rewrite the email
 });
+
+// Blind audit m: changing only spaces, full stops or capitals doesn't make a kept AI sentence the staff member's.
+test("audit m: kept sentences are compared by their words, not their spacing or punctuation", async () => {
+  const A = await fresh();
+  const edits = [
+    (t) => ({ subject: t.subject.replace(" ", "  "), body: t.body.replace(/ /g, "  ") }),
+    (t) => ({ subject: `${t.subject}.`, body: t.body.replace("(order A-1042).", "(order A-1042)").replace("§2).", "§2)") }),
+    (t) => ({ subject: t.subject, body: t.body.replace(/\. Under/, ".Under") }),
+    (t) => ({ subject: t.subject.toUpperCase(), body: t.body.replace("needs a pickup", "NEEDS a  pickup") }),
+  ];
+  const mails = [];
+  for (let i = 0; i < edits.length; i++) mails.push(await draft(A, "refund_pending_inspection", "A-1042"));
+  const w = {};
+  for (const ev of ["req", "first", "second", "run"]) await step(A, w, "A-1042", ev); // refund done, inspection on record
+  for (let i = 0; i < edits.length; i++) {
+    const m = mails[i];
+    const e = edits[i](A.getProposal(m.id).args);
+    assert.notEqual(e.body + e.subject, m.args.body + m.args.subject, `edit ${i} changed nothing`);
+    await assert.rejects(A.approveProposal(m.id, ASHA, { edits: e }), (err) => err.code === "kept_sentence_not_true", `edit ${i} let a stale sentence through`);
+  }
+});

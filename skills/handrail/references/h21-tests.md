@@ -70,7 +70,8 @@ Every audit runs all of these, on every path named, and reports each as **held**
 - S2. drafted earlier, the record changes, then approved and sent;
 - S3. approved and scheduled, then the record changes inside the undo window;
 - S4. drafted earlier, the record changes, then staff change one word and approve;
-- S5. staff edit first and approve, then the record changes before it goes out.
+- S5. staff edit first and approve, then the record changes before it goes out;
+- S6. like S4, but the edit changes only spacing, punctuation or capitals in the AI's sentences (they are still the AI's).
 
 **Team-only answers (H2.5)**
 - A1. Raw values in the model's words: "₹99,999", "48h", "eod", "month-end", "by the 25th", "twelve", "IV", "٣ working days".

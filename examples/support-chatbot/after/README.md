@@ -55,7 +55,7 @@ Also from `handrail-agent`: proposals, approvals, refunds done, scheduled emails
 
 - **Real sign-in.** The demo sign-in must never be used in production.
 - **Approval limits** (`SECOND_APPROVAL_OVER`, TODO in `actions.js`) and who counts as a team lead are demo values.
-- **AI disclosure to customers:** whether the customer's copy of an AI-drafted email should say so is a business/legal decision (`CUSTOMER_AI_DISCLOSURE`, TODO in `actions.js`). The demo sends none.
+- **AI disclosure to customers:** every customer email ends with a fixed line, "This email was prepared with an AI assistant and approved by our support team." (`AI_LINE` in `emails.js`). It's added back if a staff edit removes it.
 - **Data retention:** the page says data is sent to Anthropic in live mode, but not retention or training terms (TODO in `public/index.html`).
 - **A real database** instead of `data/state.json` and `data/feedback.jsonl`.
 - **The §1 vs §5 conflict** is a real gap in the written policy. The demo applies §5 unless staff pick §1; Acme should fix the policy text.
