@@ -15,7 +15,8 @@
 
 /**
  * check(record) -> "ready" | "held" | reason it can't be used.
- * record: { order, refund (saved refund state), refundPending (a refund request is open), elig (eligibility) }
+ * record: { order, refund (saved refund state), refundPending (a refund request is open),
+ *           inspection (a pickup inspection recorded as passed, kept even if that refund was cancelled), elig (eligibility) }
  * "held": the precondition will hold once a pending action runs; the draft waits, unfilled, until then.
  */
 export const EMAIL_TEMPLATES = {
@@ -41,8 +42,9 @@ export const EMAIL_TEMPLATES = {
     // Every sentence needs a record behind it: "Thanks for asking to return" needs a return request on record,
     // and "needs a pickup inspection" is only true while no refund is done or waiting for approval (an approver
     // ticks the inspection as passed when approving, so a waiting refund means it may already be done).
-    check: ({ order, refund, refundPending, elig }) =>
+    check: ({ order, refund, refundPending, inspection, elig }) =>
       refund ? "A refund for this order is already done or under way, so this template no longer fits."
+        : inspection ? "The pickup inspection for this order is already recorded as passed, so this template no longer fits."
         : refundPending ? "A refund for this order is already waiting for approval, so the pickup inspection may already be done and this template no longer fits."
         : !order?.returnRequestedOn ? "There's no return request on record for this order, so this template doesn't fit."
         : !elig?.eligible ? "This order can't be refunded now, so this template doesn't fit."
@@ -69,9 +71,9 @@ export const EMAIL_TEMPLATES = {
     label: "General reply (you write the message; the AI adds no sentences)",
     order: false,
     check: () => "ready",
-    subject: "Your message to Acme Support",
-    // No sentence here can claim anything ("Thanks for your message" needs a message on record), so the
-    // body is a blocking gap the staff member fills in before it can be sent.
+    // No sentence here can claim anything ("Your message to Acme Support" and "Thanks for your message" need a
+    // message on record), so subject and body are blocking gaps the staff member fills in before it can be sent.
+    subject: "[[fill in: subject line]]",
     lines: ["[[fill in: write your message to the customer here]]"],
   },
 };
@@ -169,8 +171,14 @@ function bindSlots(text, { customerId, orderId }) {
 export function templateText(templateId, { customerId, orderId, greeting, closing }, record) {
   const tpl = EMAIL_TEMPLATES[templateId];
   const lines = tpl.lines.filter((l) => typeof l === "string" || l.when(record)).map((l) => (typeof l === "string" ? l : l.text));
-  const g = String(greeting ?? "").trim() || DEFAULT_GREETING;
-  const c = String(closing ?? "").trim() || DEFAULT_CLOSING;
+  // Use the server's own line, never the model's raw text: "{{customer.first＿name}}" (a full-width underscore)
+  // matches a choice once normalised, but the raw text would not fill.
+  const pick = (s, kind, fallback) => {
+    const choice = canonical(s, customerId);
+    return CHOICES[kind].includes(choice) ? choice : fallback;
+  };
+  const g = pick(greeting, "greeting", DEFAULT_GREETING);
+  const c = pick(closing, "closing", DEFAULT_CLOSING);
   const ids = { customerId, orderId };
   return {
     subject: bindSlots(tpl.subject, ids),

@@ -75,6 +75,9 @@ const state = {
   approvals: {}, // id -> approval
   refunds: {}, // orderId -> { status: "in_progress" | "done" | "unknown", proposalId, at, amount, fee }
   scheduled: {}, // actionId -> { proposalId, userId, sendAt }
+  // orderId -> { by, at, proposalId }: a pickup inspection a staff member recorded as passed. Kept for good,
+  // even if the refund it was ticked on is later cancelled, declined, expires or fails.
+  inspections: {},
   settings: { actionsPaused: false, pausedBy: null, pausedAt: null },
 };
 const timers = new Map(); // actionId -> timeout (not saved)
@@ -90,6 +93,7 @@ function loadState() {
   const saved = JSON.parse(readFileSync(STATE_FILE, "utf8"));
   Object.assign(state, saved);
   state.settings ??= { actionsPaused: false };
+  state.inspections ??= {};
   recoverAfterRestart();
 }
 
@@ -349,7 +353,7 @@ function factsForTemplate(customer, order, choices) {
 function templateRecord(order, choices) {
   if (!order) return {};
   const refundPending = Object.values(state.proposals).some((x) => x.tool === "issue_refund" && x.args.orderId === order.id && ["pending", "awaiting_second", "approved", "running"].includes(x.status));
-  return { order, refund: state.refunds[order.id], refundPending, elig: refundEligibility(order, choices) };
+  return { order, refund: state.refunds[order.id], refundPending, inspection: state.inspections[order.id], elig: refundEligibility(order, choices) };
 }
 
 /**
@@ -715,7 +719,13 @@ export async function approveProposal(id, user, { edits, inspectionConfirmed } =
       const subject = String(edits.subject ?? p.args.subject).slice(0, 200);
       const body = String(edits.body ?? p.args.body).slice(0, 5000);
       if (!subject.trim() || !body.trim()) throw new ActionError(422, "empty", "The email needs a subject and a body.", p);
-      if (!p.confirmsRefundOf && confirmsRefund(`${subject}\n${body}`)) {
+      // Only the sentences staff added are read for a refund confirmation: the template's own sentences were
+      // checked against the records already ("needs an inspection before a refund can be approved" confirms
+      // nothing), and they stay checked until it's sent (staleReason).
+      const sentences = (s) => String(s).split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+      const drafted = new Set(p.template ? sentences(`${p.args.subject}\n${p.args.body}`) : []);
+      const added = sentences(`${subject}\n${body}`).filter((x) => !drafted.has(x)).join("\n");
+      if (!p.confirmsRefundOf && confirmsRefund(added)) {
         if (!p.aboutOrder) throw new ActionError(422, "refund_order_unknown", "Your edit makes this email confirm a refund, but it isn't tied to an order. Ask the assistant to draft a confirmation for that order.", p);
         p.confirmsRefundOf = p.aboutOrder;
       }
@@ -742,11 +752,21 @@ export async function approveProposal(id, user, { edits, inspectionConfirmed } =
         save();
         throw new ActionError(409, "draft_updated", "I updated the draft with the latest values from the records. Check it, then send.", p);
       }
+      p.fitAtApproval = "ready";
+    } else if (p.template) {
+      // Staff wrote or edited the text, so it's theirs. Still note whether the template fitted the records now,
+      // so a change to the records before it goes out holds it (see staleReason).
+      p.fitAtApproval = (await rerender(p)).fit;
     }
     if (GAP_MARKER.test(p.args.subject) || GAP_MARKER.test(p.args.body))
       throw new ActionError(422, "draft_has_gaps", "The draft still has gaps marked [[…]] where a value isn't on record. Fill them in or delete them, then send.", p);
   } else if (edits) {
     throw new ActionError(400, "not_editable", "Only the email text can be edited. Cancel and ask again to change a refund.", p);
+  }
+  if (p.requiresInspection && inspectionConfirmed === true && !state.inspections[p.args.orderId]) {
+    // A person said the inspection passed. That is a fact about the order now, whatever happens to this refund.
+    state.inspections[p.args.orderId] = { by: user.name, at: new Date().toISOString(), proposalId: p.id };
+    save();
   }
   const second = p.tool === "issue_refund" && Number(p.args.amount) > SECOND_APPROVAL_OVER_RUPEES;
   if (second) {
@@ -805,11 +825,9 @@ export async function executeApproved({ approvalId, tool, args }, user) {
     throw refuse(409, "args_changed", "What was sent to run doesn't match what was approved, so nothing ran. Review the request and approve it again.");
   if (tool === "issue_refund" && Number(args.amount) > SECOND_APPROVAL_OVER_RUPEES && new Set(a.approvers.map((x) => x.userId)).size < 2)
     throw refuse(403, "second_approval_required", `Refunds over ${rupees(SECOND_APPROVAL_OVER_RUPEES)} need two different people to approve. Nothing was run.`);
-  if (tool === "send_email" && p.confirmsRefundOf && refundState(p.confirmsRefundOf) !== "done")
-    throw refuse(409, "refund_not_done", `No refund for order ${p.confirmsRefundOf} has been done, and this email confirms one, so it wasn't sent.`);
-  if (tool === "send_email" && p.template && !p.editedByStaff) {
-    const r = await rerender(p); // E2 at execution too: the template must still fit the record
-    if (r.fit !== "ready") throw refuse(409, "template_no_longer_fits", `This email no longer fits the records (${r.fit === "held" ? "the refund it confirms isn't done" : r.fit}), so it wasn't sent.`);
+  if (tool === "send_email") {
+    const stale = await staleReason(p); // E2 at execution too: the email must still fit the records
+    if (stale) throw refuse(409, stale.code, `${stale.message} so it wasn't sent.`);
   }
   a.used = true; // single use: mark before running, so a double click can't run it twice
   a.usedAt = new Date().toISOString();
@@ -865,6 +883,32 @@ export async function executeApproved({ approvalId, tool, args }, user) {
   throw new ActionError(400, "unknown_action", "That action isn't supported. Nothing was run.");
 }
 
+/**
+ * E2, checked at approval, when the approval runs, and again the moment a scheduled email goes out:
+ * does the email still fit today's records? Returns { code, message } if not, or null.
+ * - An email that confirms a refund needs that refund done.
+ * - An AI-drafted template must still be allowed (its check) and must read exactly as it would from today's
+ *   records, so a value that changed in the undo window isn't sent stale.
+ * - A staff-edited draft is the staff member's text, but if its template fitted when they approved it and no
+ *   longer does (a refund was declined, an inspection recorded), it's held for them to look at again.
+ */
+async function staleReason(p) {
+  if (p.confirmsRefundOf && refundState(p.confirmsRefundOf) !== "done")
+    return { code: "refund_not_done", message: `No refund for order ${p.confirmsRefundOf} has been done, and this email confirms one,` };
+  if (!p.template) return null;
+  const r = await rerender(p);
+  const why = r.fit === "held" ? "the refund it confirms isn't done" : r.fit;
+  if (p.editedByStaff) {
+    if (p.fitAtApproval === "ready" && r.fit !== "ready")
+      return { code: "template_no_longer_fits", message: `The records changed after you approved this email (${why}),` };
+    return null;
+  }
+  if (r.fit !== "ready") return { code: "template_no_longer_fits", message: `This email no longer fits the records (${why}),` };
+  if (r.subject !== p.args.subject || r.body !== p.args.body)
+    return { code: "template_changed", message: "The records changed after this email was approved, so its text no longer matches them," };
+  return null;
+}
+
 async function sendScheduled(actionId, user, a) {
   timers.delete(actionId);
   const s = state.scheduled[actionId];
@@ -875,6 +919,14 @@ async function sendScheduled(actionId, user, a) {
     reopen(p, `Not sent: ${PAUSED_MESSAGE}`);
     save();
     logActivity({ kind: "held", user, proposal: p, approval: a, result: "Not sent: actions were paused before it went out." });
+    return;
+  }
+  // The undo window is time for the records to change too: check once more, right before it goes out.
+  const stale = await staleReason(p);
+  if (stale) {
+    reopen(p, `Not sent: ${stale.message} so it was held. Nothing was sent. Check the draft and approve it again if it still fits.`);
+    save();
+    logActivity({ kind: "held", user, proposal: p, approval: a, result: `Not sent: ${stale.message} so it was held before it went out.` });
     return;
   }
   const meta = { draftedWith: "AI assistant", editedBy: p.editedBy ?? null, approvedBy: p.approvedBy, proposalId: p.id };

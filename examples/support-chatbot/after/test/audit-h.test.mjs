@@ -173,6 +173,13 @@ test("audit i: greeting and closing are picked from the server's lines, never wr
 // Blind audit j: a template sentence with no record behind it reached a customer (E2).
 test("audit j: the inspection email can't be drafted or sent once a refund is waiting", async () => {
   clearOpen();
+  // Drafted first, then a refund is prepared: approving the email is refused (re-checked at approval).
+  const r3 = await run([...LOOKUP, email({ template: "refund_pending_inspection", orderId: "A-1042" }), submit({ answer: "Drafted." })]);
+  const mail = r3.proposals[0];
+  assert.match(mail.preview.body, /Thanks for asking to return your standing desk/);
+  await run([...LOOKUP, turn(tu("issue_refund", { orderId: "A-1042" })), submit({ answer: "Prepared." })]);
+  await assert.rejects(A.approveProposal(mail.id, ASHA));
+  clearOpen();
   // The run j reproduction: refund prepared, first approval with the inspection ticked, then the inspection email.
   const r1 = await run([...LOOKUP, turn(tu("issue_refund", { orderId: "A-1042" })), submit({ answer: "Prepared." })]);
   const refund = r1.proposals[0];
@@ -181,13 +188,6 @@ test("audit j: the inspection email can't be drafted or sent once a refund is wa
   const r2 = await run([...LOOKUP, email({ template: "refund_pending_inspection", orderId: "A-1042", greeting: "Hi {{customer.first_name}},", closing: "Kind regards," }), submit({ answer: "Drafted." })]);
   assert.equal(r2.proposals.length, 0);
   blocked(r2, "needs a pickup inspection before a refund");
-  clearOpen();
-  // Drafted first, then a refund is prepared: approving the email is refused (re-checked at approval).
-  const r3 = await run([...LOOKUP, email({ template: "refund_pending_inspection", orderId: "A-1042" }), submit({ answer: "Drafted." })]);
-  const mail = r3.proposals[0];
-  assert.match(mail.preview.body, /Thanks for asking to return your standing desk/);
-  await run([...LOOKUP, turn(tu("issue_refund", { orderId: "A-1042" })), submit({ answer: "Prepared." })]);
-  await assert.rejects(A.approveProposal(mail.id, ASHA));
   clearOpen();
 });
 
@@ -206,8 +206,25 @@ test("audit j: the general reply claims nothing; staff write it before it can be
   const mail = r.proposals[0];
   assert.doesNotMatch(mail.preview.body, /Thanks for your message|will reply/);
   assert.match(mail.preview.body, /\[\[fill in/);
+  assert.match(mail.preview.subject, /\[\[fill in/); // run k: "Your message to Acme Support" claimed a message
   await assert.rejects(A.approveProposal(mail.id, ASHA), (e) => e.code === "draft_has_gaps");
-  const ok = await A.approveProposal(mail.id, ASHA, { edits: { subject: mail.preview.subject, body: "Hi Priya,\n\nWe've passed your note to the warehouse.\n\nThanks,\nAcme Support" } });
+  const ok = await A.approveProposal(mail.id, ASHA, { edits: { subject: "About your order", body: "Hi Priya,\n\nWe've passed your note to the warehouse.\n\nThanks,\nAcme Support" } });
   assert.ok(ok.approvalId);
+  clearOpen();
+});
+
+// Blind audit k: the template's own sentences don't count as a staff-written refund claim, but added ones do;
+// a look-alike greeting is replaced by the server's own line.
+test("audit k: staff edits are read for refund claims only in the sentences staff added", async () => {
+  clearOpen();
+  const r = await run([...LOOKUP, email({ template: "order_status", orderId: "A-1090" }), submit({ answer: "Drafted." })]);
+  const mail = r.proposals[0];
+  await assert.rejects(
+    A.approveProposal(mail.id, ASHA, { edits: { subject: mail.preview.subject, body: `${mail.preview.body}\nYour refund has been processed.` } }),
+    (e) => e.code === "refund_not_done",
+  );
+  clearOpen();
+  const r2 = await run([...LOOKUP, email({ template: "order_status", orderId: "A-1090", greeting: "Hi {{customer.first\uFF3Fname}}," }), submit({ answer: "Drafted." })]);
+  assert.match(r2.proposals[0].preview.body, /^Hi Priya,/);
   clearOpen();
 });
