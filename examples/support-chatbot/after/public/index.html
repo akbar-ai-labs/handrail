@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Acme Support · Staff console</title>
+<style>
+  :root {
+    --ink: #1f2933; --muted: #52606d; --line: #e4e7eb; --bg: #f5f7fa; --card: #fff;
+    --brand: #2563eb; --brand-ink: #fff; --ok: #1f7a4d; --ok-bg: #e8f5ee; --warn: #8a5a00; --warn-bg: #fff6dd;
+    --bad: #a12b2b; --bad-bg: #fdecec; --ai: #5b3cc4; --ai-bg: #f1edfc; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; }
+  header .spacer { flex: 1; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+  .pill.ai { background: var(--ai-bg); color: var(--ai); border-color: transparent; font-weight: 600; }
+  .pill.demo { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 6px 12px; }
+  button.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+  button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+  button.link { border: none; background: none; color: var(--brand); padding: 2px 4px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; }
+  .chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; max-width: 1180px; margin: 0 auto; padding: 20px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  #signin { max-width: 440px; margin: 80px auto; text-align: center; }
+  #thread { min-height: 200px; }
+  .q { margin: 18px 0 8px; display: flex; justify-content: flex-end; }
+  .q > div { background: var(--ink); color: #fff; padding: 8px 12px; border-radius: 12px 12px 2px 12px; max-width: 80%; white-space: pre-wrap; }
+  .steps { list-style: none; padding: 0; margin: 0; }
+  .steps li { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; font-size: 14px; }
+  .steps .ic { width: 16px; text-align: center; flex: none; }
+  .steps .running .ic::before { content: "●"; color: var(--brand); animation: pulse 1s infinite; }
+  .steps .done .ic::before { content: "✓"; color: var(--ok); }
+  .steps .needs_approval .ic::before { content: "⏸"; color: var(--warn); }
+  .steps .failed .ic::before { content: "✕"; color: var(--bad); }
+  .steps .stopped .ic::before { content: "■"; color: var(--muted); }
+  .steps .ms { color: var(--muted); font-size: 12px; margin-left: auto; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .runbar { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .answer .top { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  .conf-high { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .conf-likely { background: var(--bg); color: var(--muted); }
+  .conf-unsure { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .callout { border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; }
+  .callout.warn { background: var(--warn-bg); color: #5c3d00; }
+  .callout.bad { background: var(--bad-bg); color: var(--bad); }
+  .callout.ok { background: var(--ok-bg); color: var(--ok); }
+  .callout.info { background: var(--bg); color: var(--muted); }
+  .body ul { margin: 6px 0; padding-left: 20px; }
+  .body p { margin: 6px 0; }
+  .sources { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 13px; }
+  .sources a { text-decoration: none; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; background: var(--bg); }
+  .sources a:hover { border-color: var(--brand); }
+  .figures { margin: 8px 0; padding: 0; list-style: none; font-size: 14px; }
+  .figures li { display: flex; justify-content: space-between; gap: 12px; border-top: 1px dashed var(--line); padding: 4px 0; }
+  .figures a { color: var(--ink); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .approval { border-left: 4px solid var(--warn); }
+  .approval.done { border-left-color: var(--ok); }
+  .approval.cancelled { border-left-color: var(--line); opacity: .8; }
+  .approval h3 { margin: 0 0 6px; font-size: 16px; }
+  .approval table { border-collapse: collapse; font-size: 14px; margin: 6px 0; }
+  .approval td { padding: 3px 14px 3px 0; vertical-align: top; }
+  .approval td:first-child { color: var(--muted); white-space: nowrap; }
+  .approval input[type=text], .approval textarea, #composer textarea, .fb textarea, .retry input { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .approval textarea { min-height: 130px; }
+  .irrev { font-weight: 700; color: var(--bad); margin: 8px 0 0; }
+  label.check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin: 8px 0; }
+  #composer { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; }
+  #composer form { display: flex; gap: 8px; align-items: flex-end; }
+  #composer textarea { min-height: 44px; max-height: 140px; resize: vertical; }
+  aside h2 { font-size: 15px; margin: 0 0 8px; }
+  .activity { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+  .activity li { border-top: 1px solid var(--line); padding: 8px 0; }
+  .activity .when { color: var(--muted); }
+  .fb, .retry { margin-top: 10px; }
+  .hidden { display: none !important; }
+  .sr { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Acme Support · Staff console</h1>
+  <span class="pill ai">AI assistant</span>
+  <span id="modePill" class="pill demo hidden">Demo mode: offline mock AI</span>
+  <span class="spacer"></span>
+  <span id="usage" class="pill hidden"></span>
+  <span id="who" class="small muted"></span>
+  <button id="signout" class="hidden">Sign out</button>
+</header>
+
+<section id="signin" class="card hidden">
+  <h2>Sign in</h2>
+  <p class="muted">The assistant is for Acme support staff only.</p>
+  <button id="demoLogin" class="primary">Sign in as demo staff (Asha Rao)</button>
+  <p class="small muted">Demo sign-in. Replace with your staff SSO before going live.</p>
+</section>
+
+<main id="app" class="hidden">
+  <section>
+    <div class="card" id="intro">
+      <div class="row" style="margin-top:0"><span class="pill ai">AI assistant</span><strong>What I can do</strong></div>
+      <p style="margin:8px 0 4px">I answer questions from Acme's help docs, look up customers and orders, and prepare refunds and emails for you.
+        <strong>I can't send or refund anything until you approve it,</strong> and I only know what's in the help docs and order records, so I'll say when something isn't there.</p>
+      <p class="small muted" style="margin:4px 0" id="dataLine">
+        Uses Acme's help docs and order records. In live mode, your question and the records I look up are sent to Anthropic (Claude) to write the answer.
+        <span id="demoData" class="hidden">In demo mode, nothing leaves this computer.</span>
+        <!-- TODO(Acme): add data retention / training terms from your Anthropic agreement. Not stated here because we don't know them. -->
+      </p>
+      <div class="row">
+        <span class="small muted">Try:</span>
+        <button class="chip suggest">What is your refund policy for furniture?</button>
+        <button class="chip suggest">What's the total refund owed to priya@example.com?</button>
+        <button class="chip suggest">Refund Priya's standing desk and email her a confirmation</button>
+        <button class="chip suggest">Do you ship to Mars?</button>
+      </div>
+      <p class="small muted" id="demoTips" style="margin-bottom:0" hidden>Demo: add “slow” to a question to try Stop, or “fail”, “rate limit”, “timeout” to see each failure.</p>
+    </div>
+    <div id="thread" aria-live="polite"></div>
+    <div id="composer">
+      <form id="ask">
+        <label class="sr" for="msg">Ask the assistant</label>
+        <textarea id="msg" placeholder="Ask about a refund, an order, or the help docs…" rows="1"></textarea>
+        <button id="send" class="primary" type="submit">Ask</button>
+        <button id="stop" class="danger hidden" type="button">Stop</button>
+      </form>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h2>What the AI did</h2>
+      <p class="small muted" style="margin-top:0">Every refund and email the assistant prepared, who approved it, and what happened.</p>
+      <ul class="activity" id="activity"><li class="muted">Nothing yet.</li></ul>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+// Tiny, safe markdown: escape first, then **bold** and "- " lists.
+function md(text) {
+  const lines = esc(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").split("\n");
+  let out = "", inList = false;
+  for (const l of lines) {
+    if (/^\s*- /.test(l)) { if (!inList) { out += "<ul>"; inList = true; } out += `<li>${l.replace(/^\s*- /, "")}</li>`; }
+    else { if (inList) { out += "</ul>"; inList = false; } if (l.trim()) out += `<p>${l}</p>`; }
+  }
+  return out + (inList ? "</ul>" : "");
+}
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) showSignIn();
+  return { ok: res.ok, status: res.status, data };
+}
+
+let me = null;
+let currentRun = null; // { runId, controller }
+const proposalCards = new Map(); // proposalId -> { p, el }
+
+// ---------------- sign in ----------------
+function showSignIn() { $("#signin").classList.remove("hidden"); $("#app").classList.add("hidden"); $("#signout").classList.add("hidden"); $("#who").textContent = ""; $("#usage").classList.add("hidden"); }
+async function boot() {
+  const r = await api("/api/me");
+  if (!r.ok) return showSignIn();
+  me = r.data;
+  $("#signin").classList.add("hidden"); $("#app").classList.remove("hidden"); $("#signout").classList.remove("hidden");
+  $("#who").textContent = `${me.user.name} · ${me.user.role}`;
+  const demo = me.mode === "demo";
+  $("#modePill").classList.toggle("hidden", !demo); $("#demoData").classList.toggle("hidden", !demo); $("#demoTips").hidden = !demo;
+  setUsage(me.usage);
+  loadActivity();
+}
+function setUsage(u) { if (!u) return; const el = $("#usage"); el.classList.remove("hidden"); el.textContent = `${u.used} of ${u.limit} questions today`; }
+$("#demoLogin").onclick = async () => { await api("/auth/demo-login", {}); boot(); };
+$("#signout").onclick = async () => { await api("/auth/logout", {}); showSignIn(); };
+
+// ---------------- asking ----------------
+document.querySelectorAll(".suggest").forEach((b) => b.onclick = () => { $("#msg").value = b.textContent; $("#msg").focus(); });
+$("#msg").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#ask").requestSubmit(); } });
+$("#ask").onsubmit = (e) => { e.preventDefault(); const m = $("#msg").value.trim(); if (!m || currentRun) return; $("#msg").value = ""; ask(m); };
+$("#stop").onclick = stopRun;
+
+function setRunning(on) {
+  $("#send").classList.toggle("hidden", on); $("#stop").classList.toggle("hidden", !on); $("#stop").disabled = false;
+}
+
+async function stopRun() {
+  if (!currentRun) return;
+  $("#stop").disabled = true; $("#stop").textContent = "Stopping…";
+  if (currentRun.runId) {
+    const r = await api(`/api/runs/${currentRun.runId}/cancel`, {});
+    if (r.ok) return; // the server sends a "stopped" event and ends the stream
+  }
+  currentRun.controller.abort();
+}
+
+async function ask(message, guidance) {
+  const thread = $("#thread");
+  thread.append(h(`<div class="q"><div>${esc(message)}${guidance ? `<div class="small" style="opacity:.75">Guidance: ${esc(guidance)}</div>` : ""}</div></div>`));
+  const runCard = h(`<div class="card run"><div class="small muted" style="margin-bottom:4px">Working on it</div><ol class="steps"></ol><div class="runbar"><span class="elapsed">0 s</span><span class="eta"></span></div></div>`);
+  thread.append(runCard);
+  runCard.scrollIntoView({ block: "end", behavior: "smooth" });
+  const stepsEl = $(".steps", runCard);
+  const started = Date.now();
+  const tick = setInterval(() => {
+    const s = Math.round((Date.now() - started) / 1000);
+    $(".elapsed", runCard).textContent = `${s} s`;
+    if (s >= 10) $(".eta", runCard).textContent = "· This usually takes under 30 seconds.";
+  }, 500);
+  const controller = new AbortController();
+  currentRun = { runId: null, controller };
+  setRunning(true);
+  let finished = false;
+  const ctx = { message, guidance, runCard };
+
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, guidance }), signal: controller.signal });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) showSignIn();
+      renderError(ctx, { kind: data.error, message: data.message || "That didn't work. Nothing was changed.", next: data.next || ["Try again"] });
+      finished = true;
+    } else {
+      const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 1);
+          if (!line.trim()) continue;
+          const ev = JSON.parse(line);
+          if (ev.type === "run") { currentRun.runId = ev.runId; ctx.runId = ev.runId; setUsage(ev.usage); }
+          else if (ev.type === "step") upsertStep(stepsEl, ev);
+          else if (ev.type === "proposal") renderProposal(ev.proposal);
+          else if (ev.type === "answer") { finished = true; renderAnswer(ctx, ev.envelope); }
+          else if (ev.type === "error") { finished = true; renderError(ctx, ev); }
+          else if (ev.type === "stopped") { finished = true; $("#thread").append(h(`<div class="card callout info">${esc(ev.message)}</div>`)); }
+        }
+      }
+    }
+  } catch (err) {
+    if (controller.signal.aborted) { $("#thread").append(h(`<div class="card callout info">Stopped. Nothing was changed.</div>`)); finished = true; }
+    else renderError(ctx, { kind: "network", message: "I lost the connection to the server. Nothing was changed.", next: ["Try again"] });
+  } finally {
+    clearInterval(tick);
+    const secs = Math.max(1, Math.round((Date.now() - started) / 1000));
+    const n = stepsEl.children.length;
+    $(".small", runCard).textContent = `Checked ${n} step${n === 1 ? "" : "s"} in ${secs} s`;
+    $(".runbar", runCard).remove();
+    if (!finished) renderError(ctx, { kind: "network", message: "The answer stopped coming through. Nothing was changed.", next: ["Try again"] });
+    currentRun = null; setRunning(false); $("#stop").textContent = "Stop";
+    loadActivity();
+  }
+}
+
+function upsertStep(list, ev) {
+  let li = list.querySelector(`[data-id="${ev.step.id}"]`);
+  if (!li) { li = h(`<li data-id="${ev.step.id}"><span class="ic"></span><span class="lbl"></span><span class="ms"></span></li>`); list.append(li); }
+  li.className = ev.step.state;
+  $(".lbl", li).textContent = ev.step.label + (ev.step.state === "needs_approval" ? " · waiting for you" : "") + (ev.step.state === "failed" && ev.step.detail ? ` · ${ev.step.detail}` : "");
+  $(".ms", li).textContent = ev.step.ms != null ? `${(ev.step.ms / 1000).toFixed(1)} s` : "";
+}
+
+// ---------------- answers ----------------
+const CONF = { high: ["Sure", "conf-high"], likely: ["Likely", "conf-likely"], unsure: ["Not sure", "conf-unsure"] };
+const STATUS = { partial: "Partial answer", not_found: "Not in the docs", needs_input: "Needs you", refused: "Can't help" };
+
+function sourceChips(sources) {
+  if (!sources?.length) return "";
+  const chip = (s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.quote || s.title)}">${esc(s.title)}${s.locator ? ` · ${esc(s.locator)}` : ""}</a>`;
+  const first = sources.slice(0, 3).map(chip).join("");
+  const rest = sources.slice(3);
+  return `<div class="sources"><span class="muted">Based on</span>${first}${rest.length ? `<span class="more hidden">${rest.map(chip).join("")}</span><button class="link showmore">+${rest.length} more</button>` : ""}</div>`;
+}
+
+function renderAnswer(ctx, env) {
+  const [confText, confCls] = CONF[env.confidence] || CONF.unsure;
+  const isNotFound = env.status === "not_found";
+  const el = h(`<div class="card answer">
+    <div class="top"><span class="pill ai">AI answer</span>
+      ${isNotFound ? "" : `<span class="pill ${confCls}">${confText}</span>`}
+      ${STATUS[env.status] ? `<span class="pill">${STATUS[env.status]}</span>` : ""}</div>
+    ${env.missing?.length ? `<div class="callout warn"><strong>Not on record yet:</strong> ${env.missing.map(esc).join("; ")}.</div>` : ""}
+    <div class="body">${md(env.answer)}</div>
+    ${env.figures?.length ? `<ul class="figures">${env.figures.map((f) => `<li><span>${esc(f.label)}</span><a href="/records/orders/${esc(f.sourceId.replace("order:", ""))}" target="_blank" rel="noopener">${esc(f.valueText)}</a></li>`).join("")}</ul><div class="small muted">Amounts come straight from the order records.</div>` : ""}
+    ${env.notes?.map((n) => `<div class="callout info">${esc(n)}</div>`).join("") || ""}
+    ${sourceChips(env.sources)}
+    ${env.followUps?.length ? `<div class="row">${env.followUps.map((f) => `<button class="chip follow">${esc(f)}</button>`).join("")}</div>` : ""}
+    <div class="row small"><span class="muted">Was this right?</span><button class="chip up">Yes</button><button class="chip down">No</button>
+      <span class="muted" style="margin-left:8px">Redo it:</span>
+      <button class="chip redo">Shorter</button><button class="chip redo">More detail</button><button class="chip redo">Quote the policy</button><button class="chip redoCustom">Other…</button></div>
+    <div class="fb hidden"><div class="small"><strong>What was wrong?</strong></div>
+      <div class="row" style="margin-top:4px">${["Wrong facts", "Missing information", "Wrong source", "Not what I asked"].map((r) => `<button class="chip reason" aria-pressed="false">${r}</button>`).join("")}</div>
+      <textarea rows="2" placeholder="Anything else? (optional)" style="margin-top:6px"></textarea>
+      <div class="row"><button class="primary sendfb">Send feedback</button><button class="link cancelfb">Cancel</button></div></div>
+    <form class="retry hidden"><input placeholder="How should I change it? e.g. “use the policy wording”"><div class="row"><button class="primary">Redo with this</button></div></form>
+  </div>`);
+  $("#thread").append(el);
+  el.querySelector(".showmore")?.addEventListener("click", (e) => { el.querySelector(".more").classList.remove("hidden"); e.target.remove(); });
+  el.querySelectorAll(".follow").forEach((b) => b.onclick = () => { $("#msg").value = b.textContent; $("#msg").focus(); });
+  const fbPayload = (rating, reasons = [], note = "") => ({ runId: ctx.runId, rating, reasons, note, question: ctx.message, answer: env.answer });
+  $(".up", el).onclick = async () => { await api("/api/feedback", fbPayload("up")); $(".up", el).parentElement.insertAdjacentHTML("beforeend", `<span class="muted">Thanks.</span>`); $(".up", el).disabled = $(".down", el).disabled = true; };
+  $(".down", el).onclick = () => $(".fb", el).classList.remove("hidden");
+  el.querySelectorAll(".reason").forEach((b) => b.onclick = () => b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true"));
+  $(".cancelfb", el).onclick = () => $(".fb", el).classList.add("hidden");
+  $(".sendfb", el).onclick = async () => {
+    const reasons = [...el.querySelectorAll(".reason[aria-pressed=true]")].map((b) => b.textContent);
+    const r = await api("/api/feedback", fbPayload("down", reasons, $(".fb textarea", el).value));
+    $(".fb", el).innerHTML = r.ok ? `<div class="callout ok">Thanks. This helps us fix it.</div>` : `<div class="callout bad">Couldn't save that. Try again in a moment.</div>`;
+    $(".up", el).disabled = $(".down", el).disabled = true;
+  };
+  el.querySelectorAll(".redo").forEach((b) => b.onclick = () => !currentRun && ask(ctx.message, b.textContent));
+  $(".redoCustom", el).onclick = () => { $(".retry", el).classList.remove("hidden"); $(".retry input", el).focus(); };
+  $(".retry", el).onsubmit = (e) => { e.preventDefault(); const g = $(".retry input", el).value.trim(); if (g && !currentRun) ask(ctx.message, g); };
+  el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function renderError(ctx, ev) {
+  const el = h(`<div class="card">
+    <div class="callout bad" style="margin-top:0">${esc(ev.message)}</div>
+    ${ev.partial?.stepsDone?.length ? `<div class="small muted">Done before it stopped: ${ev.partial.stepsDone.map(esc).join(" · ")}${ev.partial.proposals ? ` · ${ev.partial.proposals} request(s) prepared above, still waiting for you` : ""}</div>` : ""}
+    ${ev.partial?.sources?.length ? sourceChips(ev.partial.sources) : ""}
+    <div class="row">${(ev.next || []).map((n, i) => `<button class="${i === 0 ? "primary" : ""} nx">${esc(n)}</button>`).join("")}</div></div>`);
+  $("#thread").append(el);
+  el.querySelectorAll(".nx").forEach((b) => b.onclick = () => {
+    const t = b.textContent;
+    if (/^Try again/.test(t)) return !currentRun && ask(ctx.message, ctx.guidance);
+    if (/^Ask about a refund/.test(t)) { $("#msg").value = "What is your refund policy for furniture?"; return $("#msg").focus(); }
+    if (/^Look up an order/.test(t)) { $("#msg").value = "What's the total refund owed to priya@example.com?"; return $("#msg").focus(); }
+    if (/smaller|Split/.test(t)) { $("#msg").value = ctx.message; return $("#msg").focus(); }
+    if (/help docs yourself/.test(t)) return window.open("/docs/refund-policy", "_blank");
+    $("#msg").focus();
+  });
+}
+
+// ---------------- approvals ----------------
+function renderProposal(p) {
+  const el = h(`<div class="card approval"></div>`);
+  proposalCards.set(p.id, { p, el });
+  drawProposal(p.id);
+  $("#thread").append(el);
+}
+
+function drawProposal(id, flash) {
+  const { p, el } = proposalCards.get(id);
+  const dep = p.dependsOn ? proposalCards.get(p.dependsOn)?.p : null;
+  const blocked = dep && dep.status !== "done";
+  el.className = `card approval ${p.status === "done" || p.status === "scheduled" ? "done" : ""} ${["cancelled", "undone", "expired"].includes(p.status) ? "cancelled" : ""}`;
+  const riskLabel = { money: "Money", external: "Leaves Acme", irreversible: "Can't be undone" }[p.risk] || p.risk;
+  let body = "";
+  if (p.tool === "issue_refund") {
+    body = `<table><tr><td>Customer</td><td>${esc(p.target)}</td></tr><tr><td>Amount</td><td><strong>${esc(p.preview.amountText)}</strong> (full order total, from the record)</td></tr><tr><td>Paid to</td><td>${esc(p.preview.paidTo)}</td></tr></table>
+      <div class="callout warn">${esc(p.preview.policyNote)}</div>
+      ${p.status === "pending" && p.requiresInspection ? `<label class="check"><input type="checkbox" class="insp"> <span>The pickup inspection has passed (policy §2). <span class="muted">Required before approving.</span></span></label>` : ""}`;
+  } else if (p.tool === "send_email") {
+    const editable = p.status === "pending";
+    body = `<p class="small" style="margin:0 0 6px">This will be sent from <strong>${esc(p.preview.from)}</strong> to <strong>${esc(p.preview.to)}</strong>.
+      ${p.delayedSendSeconds ? `You'll have ${p.delayedSendSeconds} seconds to undo after you send.` : ""}</p>
+      <div class="small muted">Drafted with AI${p.editedByStaff ? " · edited by you" : editable ? " · edit anything before sending" : ""}</div>
+      ${editable ? `<input type="text" class="subj" aria-label="Subject" value="${esc(p.preview.subject)}" style="margin:4px 0">
+      <textarea class="bodytxt" aria-label="Email body">${esc(p.preview.body)}</textarea>`
+      : `<div class="callout info"><strong>${esc(p.preview.subject)}</strong><div style="white-space:pre-wrap">${esc(p.preview.body)}</div></div>`}
+      ${blocked && p.status === "pending" ? `<div class="callout info">This email confirms the refund above, so it waits until the refund is done.</div>` : ""}`;
+  }
+  let footer = "";
+  if (p.status === "pending") {
+    const verb = p.tool === "issue_refund" ? `Refund ${p.preview.amountText}` : p.tool === "send_email" ? `Send to ${p.preview.to.split("@")[0]}` : "Approve";
+    footer = `${p.irreversible ? `<p class="irrev">This can't be undone.</p>` : ""}
+      <div class="row"><button class="primary approve" ${p.requiresInspection || blocked ? "disabled" : ""}>${esc(verb)}</button><button class="reject">Cancel request</button>
+      <span class="small muted">Expires at ${fmtTime(p.expiresAt)}</span></div>`;
+  } else if (p.status === "scheduled") {
+    footer = `<div class="callout ok">Sending in <span class="count"></span> s. <button class="link undo">Undo</button></div>`;
+  } else {
+    const msgs = { done: p.tool === "issue_refund" ? `Refunded ${p.preview.amountText} for order ${p.preview.orderId}. Approved by you.` : `Sent to ${p.preview.to}. Approved by you.`,
+      cancelled: "Cancelled. Nothing was sent or refunded.", undone: "Cancelled. The email wasn't sent.", expired: "This request expired. Nothing was sent or refunded.", approved: "Approved. Running it now…", failed: "That didn't go through. Nothing was changed." };
+    footer = `<div class="callout ${p.status === "done" ? "ok" : "info"}">${esc(msgs[p.status] || p.status)}</div>`;
+  }
+  el.innerHTML = `<div class="row" style="margin-top:0"><span class="pill">Needs your approval · ${esc(riskLabel)}</span><span class="pill ai">Prepared by AI</span></div>
+    <h3 style="margin-top:8px">${esc(p.summary)}</h3>${body}${sourceChips(p.sources)}${footer}<div class="err"></div>${flash ? `<div class="callout bad">${esc(flash)}</div>` : ""}`;
+  el.querySelector(".insp")?.addEventListener("change", (e) => { $(".approve", el).disabled = !e.target.checked || blocked; });
+  el.querySelector(".approve")?.addEventListener("click", () => approve(id));
+  el.querySelector(".reject")?.addEventListener("click", async () => {
+    const r = await api(`/api/proposals/${id}/reject`, {});
+    if (r.ok) p.status = "cancelled";
+    drawProposal(id, r.ok ? null : r.data.message); refreshDependents(id); loadActivity();
+  });
+  if (p.status === "scheduled") startCountdown(id);
+}
+
+function refreshDependents(id) { for (const [pid, c] of proposalCards) if (c.p.dependsOn === id) drawProposal(pid); }
+
+async function approve(id) {
+  const c = proposalCards.get(id); const { p, el } = c;
+  $(".approve", el).disabled = true;
+  const body = { inspectionConfirmed: !!el.querySelector(".insp")?.checked };
+  if (p.tool === "send_email") {
+    const subject = $(".subj", el).value, text = $(".bodytxt", el).value;
+    if (subject !== p.preview.subject || text !== p.preview.body) body.edits = { subject, body: text };
+  }
+  const a = await api(`/api/proposals/${id}/approve`, body);
+  if (!a.ok) { $(".approve", el).disabled = false; return drawProposal(id, a.data.message); }
+  Object.assign(p, a.data.proposal);
+  // Execute exactly what was approved. The server checks the approval is single-use and bound to these arguments.
+  const x = await api("/api/actions/execute", { approvalId: a.data.approvalId, tool: p.tool, args: p.args });
+  if (!x.ok) { p.status = "failed"; drawProposal(id, x.data.message); return; }
+  Object.assign(p, x.data.proposal);
+  drawProposal(id); refreshDependents(id); loadActivity();
+}
+
+function startCountdown(id) {
+  const { p, el } = proposalCards.get(id);
+  const span = $(".count", el);
+  const t = setInterval(() => {
+    const left = Math.max(0, Math.ceil((Date.parse(p.sendAt) - Date.now()) / 1000));
+    span.textContent = left;
+    if (left <= 0) { clearInterval(t); p.status = "done"; setTimeout(() => { drawProposal(id); loadActivity(); }, 800); }
+  }, 250);
+  $(".undo", el).onclick = async () => {
+    clearInterval(t);
+    const r = await api(`/api/actions/${p.actionId}/undo`, {});
+    if (r.ok) Object.assign(p, r.data.proposal); else p.status = "done";
+    drawProposal(id, r.ok ? null : r.data.message); loadActivity();
+  };
+}
+
+// ---------------- activity ----------------
+async function loadActivity() {
+  const r = await api("/api/activity");
+  if (!r.ok) return;
+  const list = $("#activity");
+  if (!r.data.items.length) { list.innerHTML = `<li class="muted">Nothing yet.</li>`; return; }
+  list.innerHTML = r.data.items.map((a) => `<li><div class="when">${fmtTime(a.at)} · ${esc(a.kind)}</div>
+    <div><strong>${esc(a.result)}</strong></div><div class="muted">${esc(a.target)}</div>
+    <div class="muted">AI assistant for ${esc(a.onBehalfOf)}${a.approvedBy ? ` · approved by ${esc(a.approvedBy)}` : ""}${a.inspectionConfirmed ? " · inspection confirmed" : ""}</div></li>`).join("");
+}
+
+boot();
+</script>
+</body>
+</html>
