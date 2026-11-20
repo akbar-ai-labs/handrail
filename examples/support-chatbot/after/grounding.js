@@ -52,13 +52,10 @@ const SLOT = /\{\{\s*([A-Za-z0-9_.:#-]+)\s*(?:\|\s*(lower))?\s*\}\}/g;
 export const GAP_MARKER = /\[\[[^\]]*\]\]/;
 const HOLE = ""; // stands in for a filled slot when the model's own words are checked
 
-/** Order ids referenced by slots in a piece of text ("order.A-1042.total" -> "A-1042"). */
-const orderIdsIn = (text) => [...new Set([...String(text).matchAll(SLOT)].map((m) => m[1].match(/^order\.([^.]+)\./)?.[1]).filter(Boolean))];
-
 /**
  * Fill {{slots}} from the server's facts.
  * Returns the filled text, the model's own words (slots replaced by a hole, for checking), the fact ids used,
- * the unknown slot ids, and the order ids each sentence refers to.
+ * and the unknown slot ids.
  */
 export function fillSlots(text, facts, mode = "answer") {
   const used = new Set();
@@ -74,8 +71,7 @@ export function fillSlots(text, facts, mode = "answer") {
     return filter === "lower" ? f.text.toLowerCase() : f.text;
   });
   const words = src.replace(SLOT, HOLE);
-  const sentences = src.split(/(?<=[.!?:])\s+|\n+/).map(orderIdsIn);
-  return { text: filled, words, used: [...used], unknown, sentences };
+  return { text: filled, words, used: [...used], unknown };
 }
 
 // ---------------------------------------------------------------------------
@@ -97,31 +93,49 @@ const VOCAB = new Set(
     "AI ID OK FAQ Happy Glad Unfortunately However Otherwise Instead Meanwhile Because Since Until While Although Though Even " +
     "Answer Answers Question Questions Result Results Record Records Clause Clauses Section Window Status Reason Reasons Rule Rules " +
     "Let Lets Get Got Give Gave Find Found Good Great Kindly Regarding About Above Below " +
-    "Prepared Preparing Waiting Pending Done Ready Hold Held Paused Approving Approvals Lookup Looked Searched Search Rephrase Retry Again " +
+    "Prepare Prepared Preparing Waiting Pending Done Ready Hold Held Paused Approving Approvals Lookup Looked Searched Search Rephrase Retry Again " +
     "Most Many Much Few Other Others Another Same Such Usually Normally Generally Currently Typically Overall Finally Simply Feel Free Reply " +
     "Contact Call Write Wait Keep Make Take See Read Hope Apologies Welcome Absolutely Certainly Remember Following Based According Under Over " +
     "Within Between During Per Via Into Out Up Off Back New Full Partial Partially Fully Standard Quote Quoted Says Said Whether Unless Either"
   ).split(" "),
 );
 
+// Number words, including Indian units and relative amounts ("twice what you paid", "zero restocking fee").
 const SPELLED =
-  /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|dozen)\b|\bone\s+(?:day|week|month|year|hour|minute|working|business|rupee|lakh|crore)s?\b|\bhalf\s+(?:a|the|of)\b/gi;
+  /\b(?:zero|nil|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|dozen|lakhs?|lacs?|crores?|half|halves|twice|thrice|triple|quadruple|quarter|quarters)\b|\bdouble\b(?!-?check)|\bone\s+(?:day|week|month|year|hour|minute|working|business|rupee|lakh|crore|thousand|hundred)s?\b/gi;
+// Ordinals are dates or positions ("by the fifth", "the 25th"). "first"/"second" only after a date word,
+// so "a second approval" stays fine.
+const ORDINALS =
+  /\b(?:third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth)\b|\b(?:by|on|before|until|till|from|after)\s+(?:the\s+)?(?:first|second)\b/gi;
 const MONTHS = /\b(?:January|February|March|April|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b/g;
 const WEEKDAYS = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?\b/gi;
-const RELATIVE = /\b(?:tomorrow|yesterday|tonight|overnight|fortnight|weekend|same[\s-]day|(?:next|this|last)\s+(?:week|month|year)|end\s+of\s+(?:the\s+)?(?:day|week|month|year)|(?:by|before|until)\s+today)\b/gi;
+const RELATIVE = /\b(?:tomorrow|yesterday|tonight|overnight|fortnight|weekend|noon|midnight|midday|o'clock|same[\s-]day|(?:next|this|last)\s+(?:week|month|year)|end\s+of\s+(?:the\s+)?(?:day|week|month|year)|(?:by|before|until)\s+today)\b/gi;
 const VAGUE_PERIOD = /\b(?:a|an|few|couple\s+of|several|some)\s+(?:more\s+)?(?:days?|weeks?|months?|hours?|minutes?|years?)\b/gi;
+// Things a customer could have ordered. In the model's own words these are a guess ("for your sofa"): use the item slot.
+export const ITEM_WORDS =
+  /\b(?:desks?|sofas?|couch(?:es)?|chairs?|tables?|bookshel(?:f|ves)|shel(?:f|ves)|beds?|mattress(?:es)?|wardrobes?|cabinets?|lamps?|headphones?|earphones?|earbuds?|speakers?|phones?|laptops?|tablets?|tvs?|televisions?|cameras?|watch(?:es)?|monitors?|keyboards?)\b/gi;
+// Lower-case or one-word names give themselves away by where they sit ("rahul from our team", "hi priya").
+const NOT_NAMES = new Set("we you they someone somebody anyone everyone our the a an this that it he she team staff support courier customer customers there all again everybody nobody i me us them".split(" "));
+const NAME_CONTEXTS = [
+  /\b(?:hi|hello|dear|hey)\s+([\p{L}][\p{L}\p{M}'’-]*)/giu,
+  /([\p{L}][\p{L}\p{M}'’-]*)\s+(?:from|at)\s+(?:our|the|acme)\b/giu,
+  /([\p{L}][\p{L}\p{M}'’-]*)\s+will\s+(?:collect|call|contact|pick|visit|reach|email|arrange|be\s+in\s+touch|come)\b/giu,
+  /\b(?:ask|contact|call|tell|speak\s+to|talk\s+to|cc|copy)\s+([\p{L}][\p{L}\p{M}'’-]*)/giu,
+];
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Find raw values in the model's own words (slots already replaced by holes).
  * opts.clauseNumbers: policy clause numbers that exist in the docs (so "§2" is fine, "§9" isn't).
- * opts.staffText: what the staff member typed (answers only); names, emails and order ids they typed may be repeated.
+ * opts.staffText: what the staff member typed (answers only); names, emails, items and order ids they typed may be repeated.
  * opts.known: facts whose raw value must not be retyped (names, items, emails, order ids): use the slot instead.
+ * Unicode-aware: digits in any script (५००, ٣), letters in non-Latin scripts (राहुल), number words, ordinals, time words.
  */
 export function rawValueProblems(words, { clauseNumbers = new Set(), staffText = "", known = [] } = {}) {
   const problems = [];
   const staff = String(staffText).toLowerCase();
-  let t = String(words ?? "");
+  const staffSaid = (m) => staff.length > 0 && new RegExp(`(?<![\\p{L}\\p{N}])${escRe(m.toLowerCase())}(?![\\p{L}\\p{N}])`, "u").test(staff);
+  let t = String(words ?? "").normalize("NFKC");
   const take = (re, label, allow = () => false) => {
     t = t.replace(re, (m, ...rest) => {
       if (allow(m, rest)) return " ";
@@ -130,30 +144,42 @@ export function rawValueProblems(words, { clauseNumbers = new Set(), staffText =
     });
   };
   // Email addresses: only ones the staff member typed (answers). Drafts get none: the recipient comes from the record.
-  take(/[^\s@()<>,;:"']+@[^\s@()<>,;:"']+\.[A-Za-z]{2,}/g, "email address", (m) => staff.includes(m.toLowerCase()));
+  take(/[^\s@()<>,;:"']+@[^\s@()<>,;:"']+\.[\p{L}]{2,}/gu, "email address", (m) => staff.includes(m.toLowerCase()));
   // Known record values retyped instead of slotted.
   for (const f of known) {
     const v = String(f.value ?? "").trim();
     if (v.length < 2 || staff.includes(v.toLowerCase())) continue;
     const kind = { item: "item name", id: "order number", name: "name", email: "email address" }[f.type] ?? f.type;
-    take(new RegExp(`(?<![\\w-])${escRe(v)}(?![\\w-])`, "gi"), `${kind} (use {{${f.id}}})`);
+    take(new RegExp(`(?<![\\p{L}\\p{N}-])${escRe(v)}(?![\\p{L}\\p{N}-])`, "giu"), `${kind} (use {{${f.id}}})`);
   }
   // Order ids the staff member typed may be repeated in answers.
-  take(/\b[A-Z]{1,4}-\d+\b/g, "order number", (m) => staff.includes(m.toLowerCase()));
-  take(/§\s?(\d+)/g, "policy clause", (m, [n]) => clauseNumbers.has(Number(n)));
-  t = t.replace(/^(\s*)\d{1,2}[.)](?=\s)/gm, "$1"); // list numbering
-  take(/(?:₹|\$|€|£|\bRs\.?|\bINR)\s?\d[\d,]*(?:\.\d+)?/gi, "amount");
-  take(/\d[\d,]*(?:\.\d+)?\s?%/g, "percentage");
-  take(/\b\d{1,2}(?:st|nd|rd|th)\b/gi, "date");
-  take(/\d+(?:\.\d+)?\s?(?:h|hrs?|hours?|d|days?|wks?|weeks?|months?|mins?|minutes?|yrs?|years?)\b/gi, "time period");
-  take(/\b[A-Za-z]{0,4}-?\d[\w,./:-]*/g, "number or ID");
+  take(/\b[A-Z]{1,4}-\p{N}+/gu, "order number", (m) => staff.includes(m.toLowerCase()));
+  take(/§\s?([0-9]+)(?!\p{N})/gu, "policy clause", (m, [n]) => clauseNumbers.has(Number(n)));
+  t = t.replace(/^(\s*)[0-9]{1,2}[.)](?=\s)/gm, "$1"); // list numbering (ASCII only)
+  take(/(?:₹|\$|€|£|\bRs\.?|\bINR)\s?\p{N}[\p{N},]*(?:\.\p{N}+)?/giu, "amount");
+  take(/\p{N}[\p{N},]*(?:\.\p{N}+)?\s?(?:%|٪)/gu, "percentage");
+  take(/\p{N}+\s?(?:st|nd|rd|th)\b/giu, "date");
+  take(/\p{N}+(?:\.\p{N}+)?\s?(?:h|hrs?|hours?|d|days?|wks?|weeks?|months?|mins?|minutes?|yrs?|years?)\b/giu, "time period");
+  take(/[\p{L}]{0,4}-?\p{N}[\p{L}\p{N},./:-]*/gu, "number or ID");
+  take(/\p{N}+/gu, "number");
   take(/[₹$€£]|\b(?:rs|inr|rupees?|lakhs?|crores?|dollars?|paise|euros?|pounds?)\b/gi, "amount");
-  take(/\bper\s?cent\b|\bpercent\b|%/gi, "percentage");
+  take(/\bper\s?cent\b|\bpercent\b|%|٪/giu, "percentage");
+  // Words in a non-Latin script (a name, a currency word): only if the staff member typed them.
+  take(/[\p{L}\p{M}]*[^\P{L}\p{Script=Latin}][\p{L}\p{M}]*/gu, "words in another script", (m) => staffSaid(m));
   take(SPELLED, "number in words");
+  take(ORDINALS, "date or position in words");
   take(MONTHS, "date");
   take(WEEKDAYS, "date");
-  take(RELATIVE, "date");
+  take(RELATIVE, "date or time");
   take(VAGUE_PERIOD, "time period");
+  take(ITEM_WORDS, "item name (use the item slot)", (m) => staffSaid(m));
+  for (const re of NAME_CONTEXTS) {
+    t = t.replace(re, (m, w) => {
+      if (NOT_NAMES.has(w.toLowerCase()) || VOCAB.has(w) || VOCAB.has(w[0].toUpperCase() + w.slice(1)) || staffSaid(w)) return m;
+      problems.push({ label: "name", raw: w });
+      return m.replace(w, " ");
+    });
+  }
   // Capitalised words that aren't ordinary words look like names of people, places or companies.
   take(/\b[A-Z][a-zA-Z]+(?:'[a-z]+)?/g, "name", (m) => {
     const base = m.replace(/'[a-z]+$/, "");
@@ -163,18 +189,44 @@ export function rawValueProblems(words, { clauseNumbers = new Set(), staffText =
   return problems.filter((p) => !seen.has(p.label + p.raw) && seen.add(p.label + p.raw));
 }
 
+// ---------------------------------------------------------------------------
+// One record per text (E3, and the same rule for answers)
+// ---------------------------------------------------------------------------
+
+/** "order.A-1042.total" -> { kind: "order", id: "A-1042" }. Policy and clause facts are shared (null). */
+export function recordOf(factId) {
+  const m = String(factId).match(/^(order|customer)\.([^.]+)\./);
+  return m ? { kind: m[1], id: m[2] } : null;
+}
+
 /**
- * Order-scoped slots must not be mixed in one sentence ("refund {{order.A-1090.refundable}} for the
- * {{order.A-1042.item}}" pairs one order's amount with another order's item).
- * In a draft bound to an order, every order slot must be that order's.
+ * A text about one record may only use that record's facts (plus its customer's, plus shared policy facts).
+ * Values from more than one order are only allowed in the per-order list the server builds (orderList).
+ * ownerOf(orderId) -> customerId, so a customer's facts can't be paired with another customer's order.
  */
-export function slotMixProblems(fill, boundOrderId) {
-  const problems = [];
-  for (const ids of fill.sentences) {
-    if (ids.length > 1) problems.push({ label: "values from different orders in one sentence", raw: ids.join(" + ") });
-    if (boundOrderId) for (const id of ids) if (id !== boundOrderId) problems.push({ label: `a value from order ${id} in an email about order ${boundOrderId}`, raw: `order.${id}` });
+export function scopeProblems(usedIds, { ownerOf = () => undefined } = {}) {
+  const orders = new Set();
+  const customers = new Set();
+  for (const id of usedIds) {
+    const r = recordOf(id);
+    if (r) (r.kind === "order" ? orders : customers).add(r.id);
   }
+  const problems = [];
+  if (orders.size > 1) problems.push({ label: "values from more than one order (list the orders in orderList; the server builds that list)", raw: [...orders].join(" + ") });
+  if (customers.size > 1) problems.push({ label: "values from more than one customer", raw: [...customers].join(" + ") });
+  for (const o of orders) for (const c of customers) if (ownerOf(o) && ownerOf(o) !== c) problems.push({ label: "a customer's values with another customer's order", raw: `${c} + ${o}` });
   return problems;
+}
+
+/**
+ * Fact types people rely on as values. In answers they're shown as figures with the server's own label
+ * (so a value can't be given the wrong purpose, like the order total called "the refund"), never in prose.
+ */
+export const VALUE_TYPES = new Set(["money", "date", "days", "working_days", "percent", "count"]);
+export function valueSlotProblems(usedIds, facts) {
+  return usedIds
+    .filter((id) => VALUE_TYPES.has(facts.get(id)?.type))
+    .map((id) => ({ label: "an amount, date, period, percentage or count in the text (list its fact id in figures instead)", raw: `{{${id}}}` }));
 }
 
 /** For the model: exactly what to fix (its own words, so raw values are fine here). */

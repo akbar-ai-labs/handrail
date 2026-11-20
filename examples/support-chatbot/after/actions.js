@@ -6,14 +6,15 @@
 //
 // H2.1: the server owns every value. This file builds the typed facts (customer, order, refund, policy)
 // that the model refers to by {{slot}}, and risky tools take ids only: issue_refund({ orderId }),
-// send_email({ customerId, orderId, purpose, subject, body }) where subject/body are slot templates.
+// send_email({ customerId, orderId, template, greeting, closing }). Customer emails are server templates
+// (emails.js): the model picks one, the server checks it fits and fills it from that one record.
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, existsSync, writeFileSync, renameSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import * as backOffice from "./tools.js";
 import { clauseSource, clauseById, ALL_CLAUSES } from "./knowledge.js";
-import {
-  FactStore, fillSlots, rawValueProblems, slotMixProblems, problemsForModel, describeProblems, GAP_MARKER, rupees,
-} from "./grounding.js";
+import { FactStore, fillSlots, problemsForModel, describeProblems, GAP_MARKER, rupees } from "./grounding.js";
+import { EMAIL_TEMPLATES, TEMPLATE_IDS, shortPartProblems, templateText, heldBody } from "./emails.js";
 
 export { rupees };
 
@@ -62,7 +63,8 @@ export const customerById = (id) => CUSTOMERS.find((c) => c.id === id);
 // ---------------------------------------------------------------------------
 // Saved state
 // ---------------------------------------------------------------------------
-const DATA_DIR = new URL("./data/", import.meta.url);
+// ACME_DATA_DIR lets the tests use a throwaway folder; the app uses ./data/.
+const DATA_DIR = process.env.ACME_DATA_DIR ? pathToFileURL(`${process.env.ACME_DATA_DIR.replace(/[\\/]+$/, "")}/`) : new URL("./data/", import.meta.url);
 mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = new URL("state.json", DATA_DIR);
 const STATE_TMP = new URL("state.json.tmp", DATA_DIR);
@@ -206,21 +208,45 @@ export function refundEligibility(o, choices = {}) {
   return { eligible: true, amount, fee, total: o.total, daysSinceDelivery: days, needsInspection, reason, clauses, conflict };
 }
 
-/** The §1 vs §5 conflict as people see it: both clauses, both amounts, which one is applied. */
+// H2.4 Clauses of the written policy that disagree, as data. `topic` and `subject` decide when an answer
+// touches the conflict from its words; `appliesToOrder` decides it from the records.
+export const POLICY_CONFLICTS = [
+  {
+    id: "fee",
+    about: "Refunds for opened electronics",
+    sides: [
+      { rule: "s1", clause: "refund-policy#s1", says: `Returns within ${POLICY.returnWindowDays} days get a full refund.`, amount: (o) => o.total },
+      { rule: "s5", clause: "refund-policy#s5", says: `Opened electronics have a ${POLICY.restockingFeePercent}% restocking fee.`, amount: (o) => o.total - Math.round((o.total * POLICY.restockingFeePercent) / 100) },
+    ],
+    appliesToOrder: (o) => o.category === "electronics" && o.opened === true,
+    topic: /\b(?:electronics?|opened|restocking|headphones?|earphones?|earbuds?|laptops?|phones?|tablets?|cameras?|gadgets?)\b/i,
+    subject: /\b(?:refund\w*|returns?|returned|money back)\b/i,
+    alwaysWhenCited: ["refund-policy#s5"], // §5 is only about opened electronics, so citing it touches the conflict
+  },
+];
+
+/** A policy conflict as people see it: both clauses, which one is applied, and (for an order) both amounts. */
+function conflictShape(c, { feeRule, order, applied, chosenByStaff }) {
+  return {
+    id: order ? `${c.id}:${order.id}` : `${c.id}:policy`,
+    orderId: order?.id,
+    about: order ? `Refund for order ${order.id} (${order.item}, opened)` : c.about,
+    sides: c.sides.map((s) => ({ rule: s.rule, source: clauseSource(clauseById(s.clause)), says: s.says, amountText: order ? rupees(s.amount(order)) : undefined })),
+    applied: applied ?? feeRule ?? c.sides[c.sides.length - 1].rule,
+    chosenByStaff: chosenByStaff ?? Boolean(feeRule),
+  };
+}
+
+/** The §1 vs §5 conflict for one order (from its eligibility), or undefined if it doesn't apply. */
 export function conflictView(o, elig) {
   if (!elig?.conflict) return undefined;
-  const fee = Math.round((o.total * POLICY.restockingFeePercent) / 100);
-  return {
-    id: elig.conflict.id,
-    orderId: o.id,
-    about: `Refund for order ${o.id} (${o.item}, opened)`,
-    sides: [
-      { rule: "s1", source: clauseSource(clauseById("refund-policy#s1")), says: "Returns within 30 days get a full refund.", amountText: rupees(o.total) },
-      { rule: "s5", source: clauseSource(clauseById("refund-policy#s5")), says: `Opened electronics have a ${POLICY.restockingFeePercent}% restocking fee.`, amountText: rupees(o.total - fee) },
-    ],
-    applied: elig.conflict.applied,
-    chosenByStaff: elig.conflict.chosenByStaff,
-  };
+  const c = POLICY_CONFLICTS.find((x) => x.appliesToOrder(o));
+  return c && conflictShape(c, { order: o, applied: elig.conflict.applied, chosenByStaff: elig.conflict.chosenByStaff });
+}
+
+/** Policy-level conflicts an answer touches by its words or citations (no order involved). */
+export function conflictsTouchedBy({ text, sourceIds, feeRule }) {
+  return POLICY_CONFLICTS.filter((c) => c.alwaysWhenCited.some((id) => sourceIds.has(id)) || (c.topic.test(text) && c.subject.test(text))).map((c) => conflictShape(c, { feeRule }));
 }
 
 const CLAUSE_POLICY_FACTS = {
@@ -273,6 +299,7 @@ export function orderFacts(o, choices = {}) {
   if (done?.status === "done") {
     // After a refund, the facts describe what was actually refunded.
     facts.push({ id: `${p}.refundable`, type: "money", value: done.amount, label: `Amount refunded for order ${o.id}`, sourceId: src });
+    facts.push({ id: `${p}.refunded_amount`, type: "money", value: done.amount, label: `Amount refunded for order ${o.id}`, sourceId: src });
     if (done.fee) facts.push({ id: `${p}.restocking_fee`, type: "money", value: done.fee, label: `Restocking fee kept for order ${o.id} (§5)`, sourceId: src });
     facts.push({ id: `${p}.refund_due_by`, type: "date", value: addWorkingDays(DEMO ? TODAY() : new Date(done.at), POLICY.refundWorkingDays), label: `Latest date the refund for order ${o.id} reaches the customer (§3)`, sourceId: "refund-policy#s3" });
     facts.push({ id: `${p}.refund_status`, type: "text", value: "refunded", label: `Refund status of order ${o.id}`, sourceId: src });
@@ -298,14 +325,69 @@ export function totalFacts(c, orders, choices) {
   return [{ id: `customer.${c.id}.refundable_total`, type: "money", value: sum, label: "Total refundable across all orders (only when nothing is missing)", sourceId: `customer:${c.id}` }];
 }
 
-/** Rebuild the facts an email template refers to, from today's records (used again at approval). */
-async function factsForEmail(customer, choices) {
+/**
+ * E3: the only facts an email template can use: this customer, this order, and shared policy values.
+ * Rebuilt from today's records each time (at drafting, when a held draft is released, and at approval).
+ */
+function factsForTemplate(customer, order, choices) {
   const facts = new FactStore();
-  for (const c of ALL_CLAUSES) for (const f of clauseFacts(c.id)) facts.add(f);
-  const orders = await ordersOf(customer);
-  for (const f of customerFacts(customer, orders)) facts.add(f);
-  for (const o of orders) for (const f of orderFacts(o, choices)) facts.add(f);
+  for (const c of ALL_CLAUSES) for (const f of clauseFacts(c.id)) if (f.type !== "quote") facts.add(f);
+  for (const f of customerFacts(customer)) facts.add(f);
+  if (order) for (const f of orderFacts(order, choices)) facts.add(f);
   return facts;
+}
+
+/** What a template's precondition looks at, from the records and saved state. */
+function templateRecord(order, choices) {
+  if (!order) return {};
+  const refundPending = Object.values(state.proposals).some((x) => x.tool === "issue_refund" && x.args.orderId === order.id && ["pending", "awaiting_second", "approved", "running"].includes(x.status));
+  return { order, refund: state.refunds[order.id], refundPending, elig: refundEligibility(order, choices) };
+}
+
+/**
+ * Build a templated email for one record. Returns { fit, subject, body, used, unknown }.
+ * fit is "ready" (filled from records), "held" (precondition not met yet: unfilled, can't be sent) or a reason.
+ */
+function renderTemplate({ templateId, customer, order, greeting, closing, choices }) {
+  const tpl = EMAIL_TEMPLATES[templateId];
+  const record = templateRecord(order, choices);
+  const fit = tpl.check(record);
+  const facts = factsForTemplate(customer, order, choices);
+  const t = templateText(templateId, { customerId: customer.id, orderId: order?.id, greeting, closing }, record);
+  const fs = fillSlots(t.subject, facts, "draft");
+  if (fit === "held") return { fit, subject: fs.text, body: heldBody(order.id), used: fs.used, unknown: [], facts };
+  const fb = fillSlots(t.body, facts, "draft");
+  return { fit, subject: fs.text, body: fb.text, used: [...new Set([...fs.used, ...fb.used])], unknown: [...fs.unknown, ...fb.unknown], facts };
+}
+
+/** Re-render a templated draft from today's records (E2 re-checked). */
+async function rerender(p) {
+  if (!EMAIL_TEMPLATES[p.template.id]) return { fit: "It was drafted by an older version of the assistant. Ask it to draft the email again." };
+  const customer = customerById(p.template.customerId);
+  const found = p.template.orderId ? await orderById(p.template.orderId) : null;
+  if (p.template.orderId && !found) return { fit: "The order it's about isn't on record any more." };
+  return renderTemplate({ templateId: p.template.id, customer, order: found?.order, greeting: p.template.greeting, closing: p.template.closing, choices: p.template.choices });
+}
+
+const valuesOf = (used, facts) => used.map((id) => facts.get(id)).filter((f) => f && f.type !== "name").map((f) => ({ label: f.label, text: f.text }));
+
+/** Fill a waiting (held) draft once its precondition holds, e.g. after the refund it confirms is done. */
+async function releaseHeldDrafts(orderId) {
+  for (const p of Object.values(state.proposals)) {
+    if (p.tool !== "send_email" || !p.held || p.template?.orderId !== orderId || p.status !== "pending") continue;
+    const customer = customerById(p.template.customerId);
+    const found = await orderById(orderId);
+    const r = renderTemplate({ templateId: p.template.id, customer, order: found?.order, greeting: p.template.greeting, closing: p.template.closing, choices: p.template.choices });
+    if (r.fit !== "ready") continue;
+    p.held = false;
+    p.args = { ...p.args, subject: r.subject, body: r.body };
+    p.argsHash = hashCall(p.tool, p.args);
+    p.preview = { ...p.preview, subject: r.subject, body: r.body };
+    p.values = valuesOf(r.used, r.facts);
+    p.sources = [customerSource(customer), ...(await sourcesForFacts(r.used, r.facts)).filter((s) => s.id !== `customer:${customer.id}`)];
+    p.flags = r.unknown.length ? [`${r.unknown.length} value(s) aren't on record, marked [[fill in: …]]. Fill them in or delete them before sending.`] : [];
+  }
+  save();
 }
 
 /** Source chips for the facts a text used: every filled value links to the record or clause it came from. */
@@ -338,10 +420,11 @@ export const hashCall = (tool, args) => createHash("sha256").update(`${tool}|${s
 
 /** A tool call the server refused. `message` goes back to the model; `staffMessage` is what a person sees. */
 export class ToolInputError extends Error {
-  constructor(message, staffMessage, { retry } = {}) {
+  constructor(message, staffMessage, { retry, soft } = {}) {
     super(message);
     this.staffMessage = staffMessage ?? message;
-    this.retry = Boolean(retry); // the model gets one more try (raw values in a draft)
+    this.retry = Boolean(retry); // the model gets one more try (raw values in a draft); counts toward the limit
+    this.soft = Boolean(soft); // the model was told what to do differently (e.g. prepare the refund first); not a failure
   }
 }
 
@@ -372,8 +455,8 @@ function refundWait(orderId) {
 
 /**
  * Validate a risky call BEFORE it becomes a proposal (H2.1, handrail-agent §5). Arguments are ids;
- * every value (amount, recipient, names, dates) is looked up from records. Email subject/body are slot
- * templates the server fills; raw values in the model's own words send the draft back (once).
+ * every value (amount, recipient, names, dates) is looked up from records. Emails are server templates
+ * (emails.js); a greeting or closing with values, names or promises sends the draft back (once).
  */
 async function validateRiskyCall(tool, args, ctx) {
   if (tool === "issue_refund") {
@@ -406,57 +489,62 @@ async function validateRiskyCall(tool, args, ctx) {
     };
   }
   if (tool === "send_email") {
-    const { customerId, orderId, purpose } = args ?? {};
+    // E1: the model picks a template and the record; the server writes every sentence that states a fact.
+    // Anything else the model passes (a subject, a body) is ignored.
+    const { customerId, orderId, template: templateId } = args ?? {};
+    const greeting = String(args?.greeting ?? "");
+    const closing = String(args?.closing ?? "");
     const customer = customerById(String(customerId ?? ""));
     if (!customer || !ctx.seenCustomerIds.has(customer.id))
       throw new ToolInputError(`${customerId} isn't a customer you looked up in this conversation. Use find_customer first and pass its id.`, "The email wasn't for a customer I'd looked up, so I didn't draft it.");
+    const tpl = EMAIL_TEMPLATES[templateId];
+    if (!tpl)
+      throw new ToolInputError(
+        `There's no email template "${templateId}". The templates are: ${TEMPLATE_IDS.join(", ")}. If none fits, don't draft an email: tell the staff member to write it themselves.`,
+        "None of the email templates fit, so I didn't draft one. Write this email yourself.",
+      );
     let order;
-    if (orderId) {
-      const found = await orderById(String(orderId));
+    if (tpl.order) {
+      const found = orderId ? await orderById(String(orderId)) : null;
       if (!found || found.customer.id !== customer.id || !ctx.seenOrderIds.has(found.order.id))
-        throw new ToolInputError(`Order ${orderId} isn't one of this customer's orders you looked up.`, "The email was about an order I hadn't looked up for this customer, so I didn't draft it.");
+        throw new ToolInputError(`Template ${templateId} needs the orderId of one of this customer's orders you looked up.`, "The email was about an order I hadn't looked up for this customer, so I didn't draft it.");
       order = found.order;
     }
-    const subject = String(args.subject ?? "").slice(0, 200);
-    const body = String(args.body ?? "").slice(0, 5000);
-    if (!subject.trim() || !body.trim()) throw new ToolInputError("An email needs a subject and a body.", "The email draft was empty, so I didn't prepare it.");
-    // Drafts get no allowlist from the staff message: names, amounts and dates in a customer email come from slots.
-    const fs = fillSlots(subject, ctx.facts, "draft");
-    const fb = fillSlots(body, ctx.facts, "draft");
-    const known = ctx.facts.list().filter((f) => ["name", "item", "email", "id"].includes(f.type));
-    const problems = [
-      ...rawValueProblems(fs.words, { clauseNumbers: CLAUSE_NUMBERS, known }),
-      ...rawValueProblems(fb.words, { clauseNumbers: CLAUSE_NUMBERS, known }),
-      ...slotMixProblems(fs, order?.id),
-      ...slotMixProblems(fb, order?.id),
-    ];
+    // Greeting and closing: short, no values, names, items, outcomes or promises.
+    const problems = [...shortPartProblems(greeting, "greeting", customer.id), ...shortPartProblems(closing, "closing", customer.id)];
     if (problems.length) {
-      console.warn(`[run ${ctx.runId}] email draft rejected: raw values`, problems.map((p) => `${p.label}:${p.raw}`));
+      console.warn(`[run ${ctx.runId}] email greeting/closing rejected`, problems.map((p) => `${p.label}:${p.raw}`));
       throw new ToolInputError(
-        `Draft not accepted: it has values in your own words: ${problemsForModel(problems)}. Write every name, amount, date, period, order number and email address as a {{slot}} from the tool results (e.g. {{order.${order?.id ?? "A-1042"}.refundable}}), or leave it out. Don't add anything the records don't have.`,
-        `My draft had ${describeProblems(problems)} that weren't from the records, so I didn't keep it.`,
+        `Draft not accepted: the greeting or closing has ${problemsForModel(problems)}. Keep them short and plain (e.g. "Hi {{customer.first_name}}," and "Thanks for your patience,"). Facts come only from the template; leave greeting and closing empty if unsure.`,
+        `My draft's greeting or closing had ${describeProblems(problems)} that the template doesn't allow, so I didn't keep it.`,
         { retry: true },
       );
     }
-    const used = [...new Set([...fs.used, ...fb.used])];
-    const isConfirmation = purpose === "refund_confirmation" || confirmsRefund(`${fs.text}\n${fb.text}`, used);
-    if (isConfirmation && !order)
-      throw new ToolInputError("This email talks about a refund. Pass the orderId of the refund it's about.", "The email talked about a refund without saying which order, so I didn't draft it.");
-    const unknown = [...fs.unknown, ...fb.unknown];
-    if (unknown.length) console.warn(`[run ${ctx.runId}] email draft: unknown slots`, unknown);
-    const values = used.map((id) => ctx.facts.get(id)).map((f) => ({ label: f.label, text: f.text }));
+    // E2: the template is allowed only when its precondition holds (or will, once a pending refund runs).
+    const r = renderTemplate({ templateId, customer, order, greeting, closing, choices: ctx.choices ?? {} });
+    if (r.fit !== "ready" && r.fit !== "held") {
+      const prepareFirst = templateId === "refund_confirmed" && !state.refunds[order.id];
+      throw new ToolInputError(
+        `Template ${templateId} doesn't fit order ${order.id}: ${r.fit}${prepareFirst ? " If a refund should be done, prepare it first with issue_refund, then draft the confirmation." : ""} Don't use another template to say the same thing.`,
+        `I didn't draft the email: ${r.fit}`,
+        { soft: prepareFirst },
+      );
+    }
+    if (r.unknown.length) console.warn(`[run ${ctx.runId}] email template: unknown slots`, r.unknown);
     return {
-      args: { to: customer.email, subject: fs.text, body: fb.text },
-      template: { subject, body, customerId: customer.id, choices: ctx.choices ?? {} },
+      args: { to: customer.email, subject: r.subject, body: r.body },
+      template: { id: templateId, customerId: customer.id, orderId: order?.id, greeting, closing, choices: ctx.choices ?? {} },
+      templateLabel: tpl.label,
+      held: r.fit === "held",
       summary: `Send this email to ${customer.name}?`,
       target: `${customer.name} <${customer.email}>`,
       count: 1,
-      preview: { from: SENDER, to: customer.email, subject: fs.text, body: fb.text },
-      values,
-      confirmsRefundOf: isConfirmation ? order.id : undefined,
+      preview: { from: SENDER, to: customer.email, subject: r.subject, body: r.body },
+      values: valuesOf(r.used, r.facts),
+      confirmsRefundOf: tpl.confirmsRefund ? order.id : undefined,
       aboutOrder: order?.id,
-      flags: unknown.length ? [`${unknown.length} value${unknown.length > 1 ? "s aren't" : " isn't"} on record, marked [[fill in: …]]. Fill ${unknown.length > 1 ? "them" : "it"} in or delete ${unknown.length > 1 ? "them" : "it"} before sending.`] : [],
-      sources: [customerSource(customer), ...(await sourcesForFacts(used, ctx.facts)).filter((s) => s.id !== `customer:${customer.id}`)],
+      flags: r.unknown.length ? [`${r.unknown.length} value(s) aren't on record, marked [[fill in: …]]. Fill them in or delete them before sending.`] : [],
+      sources: [customerSource(customer), ...(order ? [orderSource(order)] : []), ...(await sourcesForFacts(r.used, r.facts)).filter((s) => !(s.id === `customer:${customer.id}` || s.id === `order:${order?.id}`))],
     };
   }
   throw new ToolInputError(`Unknown action ${tool}. It needs a person to do it.`, "I tried an action I'm not allowed to prepare, so I stopped. A person needs to do it.");
@@ -477,6 +565,8 @@ export async function createProposal(tool, rawArgs, ctx) {
     args: v.args,
     argsHash: hashCall(tool, v.args),
     template: v.template,
+    templateLabel: v.templateLabel,
+    held: v.held || undefined,
     summary: v.summary,
     target: v.target,
     count: v.count,
@@ -611,8 +701,9 @@ export async function approveProposal(id, user, { edits, inspectionConfirmed } =
   if (p.requiresInspection && inspectionConfirmed !== true)
     throw new ActionError(422, "inspection_required", "Policy §2: confirm the pickup inspection has passed before approving this refund.", p);
   if (p.tool === "send_email") {
+    if (edits && p.held) throw new ActionError(409, "draft_held", "This email is written from the refund record once that refund is done. You can edit it then.", p);
     if (edits) {
-      // Staff are the source of their own values; a gap marker still blocks sending.
+      // Staff are the source of their own values; their edits are trusted. A gap marker still blocks sending.
       const subject = String(edits.subject ?? p.args.subject).slice(0, 200);
       const body = String(edits.body ?? p.args.body).slice(0, 5000);
       if (!subject.trim() || !body.trim()) throw new ActionError(422, "empty", "The email needs a subject and a body.", p);
@@ -630,15 +721,16 @@ export async function approveProposal(id, user, { edits, inspectionConfirmed } =
     const wait = p.confirmsRefundOf && refundWait(p.confirmsRefundOf);
     if (wait) throw new ActionError(409, "refund_not_done", wait, p);
     if (!p.editedByStaff && p.template) {
-      // Refill the slots from today's records: a date or amount that changed since drafting is never sent stale.
-      const customer = customerById(p.template.customerId);
-      const facts = await factsForEmail(customer, p.template.choices);
-      const subject = fillSlots(p.template.subject, facts, "draft").text;
-      const body = fillSlots(p.template.body, facts, "draft").text;
-      if (subject !== p.args.subject || body !== p.args.body) {
-        p.args = { ...p.args, subject, body };
+      // E2 again, and a fresh fill from today's records: a template that no longer fits, or a date or amount
+      // that changed since drafting, is never sent stale.
+      const r = await rerender(p);
+      if (r.fit !== "ready") throw new ActionError(409, "template_no_longer_fits", `This email can't be sent as drafted: ${r.fit === "held" ? "the refund it confirms isn't done yet." : r.fit} Nothing was sent.`, p);
+      if (r.subject !== p.args.subject || r.body !== p.args.body) {
+        p.args = { ...p.args, subject: r.subject, body: r.body };
         p.argsHash = hashCall(p.tool, p.args);
-        p.preview = { ...p.preview, subject, body };
+        p.preview = { ...p.preview, subject: r.subject, body: r.body };
+        p.values = valuesOf(r.used, r.facts);
+        p.held = false;
         save();
         throw new ActionError(409, "draft_updated", "I updated the draft with the latest values from the records. Check it, then send.", p);
       }
@@ -707,6 +799,10 @@ export async function executeApproved({ approvalId, tool, args }, user) {
     throw refuse(403, "second_approval_required", `Refunds over ${rupees(SECOND_APPROVAL_OVER_RUPEES)} need two different people to approve. Nothing was run.`);
   if (tool === "send_email" && p.confirmsRefundOf && refundState(p.confirmsRefundOf) !== "done")
     throw refuse(409, "refund_not_done", `No refund for order ${p.confirmsRefundOf} has been done, and this email confirms one, so it wasn't sent.`);
+  if (tool === "send_email" && p.template && !p.editedByStaff) {
+    const r = await rerender(p); // E2 at execution too: the template must still fit the record
+    if (r.fit !== "ready") throw refuse(409, "template_no_longer_fits", `This email no longer fits the records (${r.fit === "held" ? "the refund it confirms isn't done" : r.fit}), so it wasn't sent.`);
+  }
   a.used = true; // single use: mark before running, so a double click can't run it twice
   a.usedAt = new Date().toISOString();
   const approvedBy = a.approvers.map((x) => x.name).join(" and ");
@@ -740,6 +836,7 @@ export async function executeApproved({ approvalId, tool, args }, user) {
     p.approvedBy = approvedBy;
     save();
     logActivity({ kind: "done", user, proposal: p, approval: a, result: `Refunded ${rupees(args.amount)} (order ${args.orderId})${args.feeRule === "s1" ? " · staff chose §1 (full refund) over §5" : ""}` });
+    await releaseHeldDrafts(args.orderId); // a confirmation waiting for this refund is now written from its record
     return { status: "done", proposal: publicProposal(p), message: `Refunded ${rupees(args.amount)} for order ${args.orderId}.` };
   }
   if (tool === "send_email") {

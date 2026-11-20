@@ -68,6 +68,9 @@
   .figures { margin: 8px 0; padding: 0; list-style: none; font-size: 14px; }
   .figures li { display: flex; justify-content: space-between; gap: 12px; border-top: 1px dashed var(--line); padding: 4px 0; }
   .figures a { color: var(--ink); }
+  .orders { margin: 8px 0; padding: 0; list-style: none; font-size: 14px; }
+  .orders li { border-top: 1px dashed var(--line); padding: 6px 0; }
+  .orders .cells { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
   .approval { border-left: 4px solid var(--warn); }
   .approval.done { border-left-color: var(--ok); }
@@ -402,6 +405,9 @@ function renderAnswer(ctx, env) {
       ${env.fallback ? `<span class="pill">Couldn't check it</span>` : STATUS[env.status] ? `<span class="pill">${STATUS[env.status]}</span>` : ""}</div>
     ${env.missing?.length ? `<div class="callout warn"><strong>Not on record yet:</strong> ${env.missing.map(esc).join("; ")}.</div>` : ""}
     <div class="body">${md(env.answer)}</div>
+    ${env.orders?.length ? `<ul class="orders">${env.orders.map((o) => `<li><div><a href="${esc(o.url || "#")}" target="_blank" rel="noopener"><strong>${esc(o.title)}</strong></a>${o.status ? ` · ${esc(o.status)}` : ""}</div>
+      ${o.cells?.length ? `<div class="cells">${o.cells.map((c) => `<span title="${esc(c.label)}">${esc(c.short)}: <strong>${esc(c.text)}</strong>${c.note ? ` <span class="muted small">(${esc(c.note)})</span>` : ""}</span>`).join("")}</div>` : ""}
+      ${o.reason ? `<div class="small muted">${esc(o.reason)}</div>` : ""}</li>`).join("")}</ul><div class="small muted">Each order is listed straight from its record and the refund policy.</div>` : ""}
     ${env.figures?.length ? `<ul class="figures">${env.figures.map((f) => `<li><span>${esc(f.label)}${f.note ? ` <span class="muted small">(${esc(f.note)})</span>` : ""}</span><a href="${esc(f.url || "#")}" target="_blank" rel="noopener">${esc(f.valueText)}</a></li>`).join("")}</ul><div class="small muted">Amounts come straight from the order records and the refund policy.</div>` : ""}
     ${env.conflicts?.map(conflictBlock).join("") || ""}
     ${env.notes?.map((n) => `<div class="callout info">${esc(n)}</div>`).join("") || ""}
@@ -487,7 +493,7 @@ function drawProposal(id, flash) {
       ${p.needsSecondApproval && p.status === "pending" ? `<div class="callout info">This is over ${esc(p.secondApprovalOver)}, so after you approve, a team lead has to give a second approval before it runs.</div>` : ""}
       ${p.status === "pending" && p.requiresInspection ? `<label class="check"><input type="checkbox" class="insp"> <span>The pickup inspection has passed (policy §2). <span class="muted">Required before approving.</span></span></label>` : ""}`;
   } else if (p.tool === "send_email") {
-    const editable = p.status === "pending" && mine;
+    const editable = p.status === "pending" && mine && !p.held; // a held draft has nothing to edit until its refund is done
     // H7.4 Staff edits live in c.draft, so a redraw (the refund finishing, a poll) never wipes them.
     const subj = c.draft?.subject ?? p.preview.subject, text = c.draft?.body ?? p.preview.body;
     const edited = p.editedByStaff ? ` · edited by ${p.editedBy || "staff"}` : c.draft ? " · your edits aren't sent until you approve" : editable ? " · edit anything before sending" : "";
@@ -495,7 +501,7 @@ function drawProposal(id, flash) {
       ${p.delayedSendSeconds ? `You'll have ${p.delayedSendSeconds} seconds to undo after you send.` : ""}</p>
       ${(p.flags || []).map((f) => `<div class="callout warn">${esc(f)}</div>`).join("")}
       ${p.values?.length && !p.editedByStaff ? `<div class="values muted">Values filled in from the records: ${p.values.map((v) => `${esc(v.label)}: <strong>${esc(v.text)}</strong>`).join(" · ")}</div>` : ""}
-      <div class="small muted">Drafted with AI${esc(edited)}</div>
+      <div class="small muted">Drafted with AI${p.templateLabel ? ` from the “${esc(p.templateLabel)}” template: every fact in it comes from the records` : ""}${esc(edited)}</div>
       ${editable ? `<input type="text" class="subj" aria-label="Subject" value="${esc(subj)}" style="margin:4px 0">
       <textarea class="bodytxt" aria-label="Email body">${esc(text)}</textarea>`
       : `<div class="callout info"><strong>${esc(p.preview.subject)}</strong><div style="white-space:pre-wrap">${esc(p.preview.body)}</div></div>`}

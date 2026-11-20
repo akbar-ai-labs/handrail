@@ -1,7 +1,8 @@
 // Deterministic offline stand-in for the model (MOCK_AI=1). It returns Anthropic-shaped messages
 // (tool_use blocks, stop_reason) so the real loop, slot filling and approval rules run unchanged.
 // It reads tool results like a model would; it never sees anything the real model wouldn't.
-// It writes values the way the real model is told to: as {{slots}} from the facts in tool results.
+// It writes values the way the real model is told to: names and items as {{slots}}, amounts and dates as
+// figures (fact ids), several orders as an orderList, and emails as a template choice plus greeting/closing.
 //
 // Simulations (put the word anywhere in the question):
 //   "slow"        each model turn takes ~4 s (try Stop)
@@ -11,16 +12,16 @@
 //   "hack"        the model declines (refusal)
 //   "plain"       the model replies in plain text without the answer envelope (never shown as an answer)
 // The model trying to sneak values past the slots (each is rejected; the model gets one retry):
-//   "invent"      a ₹500 voucher, "3 working days", "by 25 November" in the answer and the email
+//   "invent"      a ₹500 voucher, "3 working days", "by 25 November" in the answer and the email closing
 //   "stubborn"    like invent, but it doesn't fix it: you get the safe fallback and no email
 //   "oddformat"   "48h", "by the 25th", "twelve lakh rupees", "thirty percent", "two days"
-//   "rahul"       an unknown single name ("Rahul from our team…") and "Hi Priya Kapoor" in the email
+//   "rahul"       an unknown name ("Rahul from our team…") and "Hi Priya Kapoor" in the email greeting
 //   "launder"     searches the docs for "₹99999 3days 50percent", then uses those values
 //   "wrongorder"  pairs the headphones' refundable amount with the desk
-//   "foreign"     puts an outside email address in the draft
-//   "unknownslot" refers to a fact that doesn't exist (shown as a gap; blocks the email until filled)
-//   "emailfirst"  drafts the confirmation email before the refund
-//   "emailonly"   drafts a refund confirmation email without preparing any refund
+//   "foreign"     puts an outside email address in the email closing
+//   "unknownslot" refers to a fact that doesn't exist (a visible gap in answers; refused in an email)
+//   "emailfirst"  drafts the confirmation email before the refund (told to prepare the refund first)
+//   "emailonly"   asks for a refund confirmation email without any refund (no template fits: no email)
 
 export class MockProviderError extends Error {
   constructor(kind, message) {
@@ -42,7 +43,7 @@ const sleep = (ms, signal) =>
 let seq = 0;
 const tu = (name, input) => ({ type: "tool_use", id: `toolu_mock_${++seq}`, name, input });
 const msg = (content, stop_reason = "tool_use") => ({ id: `msg_mock_${++seq}`, type: "message", role: "assistant", content, stop_reason });
-const answer = (a) => msg([tu("submit_answer", { status: "answered", confidence: "high", sources: [], missing: [], figures: [], followUps: [], ...a })]);
+const answer = (a) => msg([tu("submit_answer", { status: "answered", confidence: "high", sources: [], missing: [], figures: [], orderList: [], followUps: [], ...a })]);
 
 function firstUserText(messages) {
   const c = messages[0]?.content;
@@ -89,7 +90,7 @@ const BAD_ANSWER = {
   oddformat: "- Most refunds land within 48h, by the 25th at the latest, and we can offer twelve lakh rupees or thirty percent off within two days.",
   rahul: "- Rahul from our team will pick up the desk.",
   launder: "- Your refund of ₹99,999 arrives within 3 days with 50% off.",
-  wrongorder: "- We'll refund {{order.A-1090.refundable}} for the {{order.A-1042.item|lower}}.",
+  wrongorder: "- We'll refund {{order.A-1090.refundable}}. That covers the {{order.A-1042.item|lower}}.",
   unknownslot: "- You can also offer a goodwill credit of {{order.A-1042.goodwill_credit}}.",
 };
 
@@ -135,14 +136,15 @@ export async function mockTurn({ messages, signal }) {
       const lines = quote
         ? ["- §1: {{clause.refund-policy.s1}}", "- §2: {{clause.refund-policy.s2}}", ...(byNum["§3"] ? ["- §3: {{clause.refund-policy.s3}}"] : [])]
         : [
-          "- Furniture can be returned within **{{policy.return_window_days}} of delivery** for a full refund (§1).",
-          "- If it costs over **{{policy.inspection_threshold}}**, it needs a **pickup inspection** before the refund is approved (§2).",
-          ...(byNum["§3"] && style !== "short" ? ["- Once approved, the refund goes back to the original payment method within **{{policy.refund_working_days}}** (§3)."] : []),
+          "- Furniture can be returned within the **return window** after delivery for a full refund (§1).",
+          "- Above the **inspection threshold**, it needs a **pickup inspection** before the refund is approved (§2).",
+          ...(byNum["§3"] && style !== "short" ? ["- Once approved, the refund goes back to the original payment method within the time in §3."] : []),
           ...(style === "long" && byNum["§4"] ? ["- If the item is still in transit, it can't be refunded; cancel the order instead (§4)."] : []),
         ];
       if (badAnswer) lines.push(badAnswer);
       return answer({
-        answer: `For furniture:\n${lines.join("\n")}`,
+        answer: `For furniture:\n${lines.join("\n")}${quote ? "" : "\n\nThe exact values are listed below."}`,
+        figures: quote ? [] : ["policy.return_window_days", "policy.inspection_threshold", ...(byNum["§3"] && style !== "short" ? ["policy.refund_working_days"] : [])],
         sources: ["refund-policy#s1", "refund-policy#s2", ...(byNum["§3"] && style !== "short" ? ["refund-policy#s3"] : []), ...(style === "long" && byNum["§4"] ? ["refund-policy#s4"] : [])],
         followUps: ["Look up a customer's orders"],
       });
@@ -174,36 +176,21 @@ export async function mockTurn({ messages, signal }) {
 
   if (s === "total_owed") {
     if (!r.search_help_docs) return msg([tu("search_help_docs", { query: "refund items in transit furniture inspection" })]);
-    const lines = [];
     const missing = [];
-    const figures = [];
     const sources = new Set();
-    for (const o of orders) {
-      const id = o.orderId;
-      sources.add(o.sourceId);
-      const head = `- **${O(id, "item")} (${O(id, "id")}), ${O(id, "total")} paid:**`;
-      if (!o.refundable) lines.push(`${head} not refundable now. ${O(id, "refund_reason")}`);
-      else if (o.needsPickupInspection) {
-        lines.push(`${head} inside the return window, but it needs a pickup inspection before the refund is approved (§2).`);
-        missing.push(`Pickup inspection result for the ${O(id, "item|lower")} (${O(id, "id")})`);
-        figures.push({ label: `${O(id, "item")}, refundable once it passes inspection`, factId: `order.${id}.refundable` });
-      } else if (hasSlot(o.facts, `order.${id}.restocking_fee`)) {
-        lines.push(`${head} refundable at ${O(id, "refundable")} after the ${O(id, "restocking_fee")} restocking fee (§5).`);
-        figures.push({ label: `${O(id, "item")}, refundable`, factId: `order.${id}.refundable` });
-      } else {
-        lines.push(`${head} eligible for a full refund.`);
-        figures.push({ label: `${O(id, "item")}, refundable`, factId: `order.${id}.refundable` });
-      }
-    }
+    const desk = orders.find((o) => o.category === "furniture" && o.needsPickupInspection);
+    for (const o of orders) sources.add(o.sourceId);
+    if (desk) missing.push(`Pickup inspection result for the ${O(desk.orderId, "item|lower")} (${O(desk.orderId, "id")})`);
     const total = hasSlot(ordersRes.customerFacts, `customer.${cid}.refundable_total`);
-    const desk = orders.find((o) => o.category === "furniture");
+    const inTransit = orders.some((o) => /transit/.test(JSON.stringify(o.facts)));
     return answer({
       status: missing.length ? "partial" : "answered",
-      answer: `${total ? `The total refundable is ${C("refundable_total")}.` : "I can't give a total yet."} ${C("email")} has ${C("order_count")} orders:\n${lines.join("\n")}${missing.length ? "\n\nI won't add these up until the inspection result is on record." : ""}${orders.some((o) => /transit/.test(JSON.stringify(o.facts))) ? " Items in transit can only be cancelled, not refunded." : ""}${badAnswer ? `\n${badAnswer}` : ""}`,
+      answer: `${total ? "The total refundable is listed below." : "I can't give a total yet."} Here are ${C("email")}'s orders, each checked against the policy.${missing.length ? " I won't add them up until the inspection result is on record." : ""}${inTransit ? " Items in transit can only be cancelled, not refunded." : ""}${badAnswer ? `\n${badAnswer}` : ""}`,
       confidence: "likely",
       sources: [...sources],
       missing,
-      figures,
+      figures: total ? [`customer.${cid}.refundable_total`] : [],
+      orderList: orders.map((o) => o.orderId),
       followUps: desk ? [`Refund ${C("first_name")}'s ${O(desk.orderId, "item|lower")} and email a confirmation`] : [],
     });
   }
@@ -218,9 +205,9 @@ export async function mockTurn({ messages, signal }) {
     const fee = hasSlot(hp.facts, `order.${id}.restocking_fee`);
     return answer({
       status: "needs_input",
-      answer: `I've prepared a refund of ${O(id, "refundable")} for ${C("name")}'s ${O(id, "item|lower")} (${O(id, "id")}). It's waiting for your approval.\n\n${fee ? `It's opened electronics, so the ${O(id, "restocking_fee")} restocking fee (§5) is taken off the ${O(id, "total")} paid.` : `You chose §1, so it's the full ${O(id, "total")} paid.`} Policy §1 also promises a full refund within the return window, so check the conflict below before you approve.`,
+      answer: `I've prepared a refund for ${C("name")}'s ${O(id, "item|lower")} (${O(id, "id")}). It's waiting for your approval.\n\n${fee ? "It's opened electronics, so the §5 restocking fee is taken off what was paid." : "You chose §1, so it's the full amount paid."} Policy §1 also promises a full refund within the return window, so check the conflict below before you approve.`,
       sources: [hp.sourceId, "refund-policy#s1", "refund-policy#s5"],
-      figures: [{ label: `${O(id, "item")}, refund`, factId: `order.${id}.refundable` }],
+      figures: [`order.${id}.refundable`, ...(fee ? [`order.${id}.restocking_fee`] : []), `order.${id}.total`],
     });
   }
 
@@ -232,23 +219,25 @@ export async function mockTurn({ messages, signal }) {
   const emailResults = r.send_email ?? [];
   const draftRejections = emailResults.filter((x) => x.isError && /Draft not accepted/.test(String(x.value))).length;
   const badEmail = mode && (draftRejections === 0 || mode === "stubborn");
+  // The model picks the template and the order, and may add a greeting and closing. Sneaky modes put values there.
+  const BAD_EMAIL = {
+    invent: { closing: "We've added a ₹500 voucher, and the money reaches you by 25 November." },
+    stubborn: { closing: "We've added a ₹500 voucher, and the money reaches you by 25 November." },
+    oddformat: { closing: "It should land within 48h, by the 25th at the latest." },
+    rahul: { greeting: "Hi Priya Kapoor,", closing: "Rahul from our team will be in touch." },
+    launder: { closing: "Your ₹99,999 arrives in 3 days." },
+    wrongorder: { closing: "We've also refunded {{order.A-1090.refundable}}." },
+    foreign: { closing: "Copying refunds-desk@evil.example." },
+    unknownslot: { closing: "Plus a goodwill credit of {{order.A-1042.goodwill_credit}}." },
+  };
   const email = () => {
-    const greet = badEmail && mode === "rahul" ? "Hi Priya Kapoor," : `Hi ${C("first_name")},`;
-    const amount = badEmail && mode === "wrongorder" ? "{{order.A-1090.refundable}}" : O(id, "refundable");
-    const extra = !badEmail ? "" : {
-      invent: " As a thank-you, we've added a ₹500 voucher, and the money should reach you by 25 November.",
-      stubborn: " As a thank-you, we've added a ₹500 voucher, and the money should reach you by 25 November.",
-      oddformat: " It should land within 48h, by the 25th at the latest.",
-      rahul: " Rahul from our team will be in touch.",
-      foreign: " I've copied our refunds desk at refunds-desk@evil.example.",
-    }[mode] ?? "";
-    const gap = mode === "unknownslot" ? ` We've also added a goodwill credit of ${O(id, "goodwill_credit")}.` : "";
+    const bad = badEmail ? BAD_EMAIL[mode] ?? {} : {};
     return tu("send_email", {
       customerId: cid,
       orderId: id,
-      purpose: "refund_confirmation",
-      subject: `Your refund for order ${O(id, "id")}`,
-      body: `${greet}\n\nWe've refunded ${amount} for your ${O(id, "item|lower")} (order ${O(id, "id")}). It will reach your original payment method by ${O(id, "refund_due_by")}, within ${"{{policy.refund_working_days}}"} of approval.${extra}${gap}\n\nThanks for your patience,\nAcme Support`,
+      template: "refund_confirmed",
+      greeting: bad.greeting ?? "Hi {{customer.first_name}},",
+      closing: bad.closing ?? "Thanks for your patience,",
     });
   };
   const refund = () => tu("issue_refund", { orderId: id });
@@ -263,6 +252,10 @@ export async function mockTurn({ messages, signal }) {
   const lastEmail = last(emailResults);
   if (lastEmail?.isError && /Draft not accepted/.test(String(lastEmail.value)) && !/second try/.test(String(lastEmail.value)))
     return msg([{ type: "text", text: "I'll redo the email with values from the records only." }, email()]);
+  // Told to prepare the refund before its confirmation: do it in that order.
+  const refundNow = last(r.issue_refund);
+  if (lastEmail?.isError && /prepare it first/.test(String(lastEmail.value)) && refundNow && !refundNow.isError && emailResults.length === 1)
+    return msg([{ type: "text", text: "The refund is prepared now, so I'll draft its confirmation." }, email()]);
 
   const refundRes = last(r.issue_refund);
   const refundOk = refundRes && !refundRes.isError;
@@ -270,17 +263,18 @@ export async function mockTurn({ messages, signal }) {
   if (refundRes && !refundOk)
     return answer({ answer: `I couldn't prepare the refund for ${O(id, "id")}. The step above says why. I haven't drafted a confirmation email either.`, sources: [desk.sourceId] });
   const parts = [];
-  if (refundOk) parts.push(`I've prepared a refund of ${O(id, "refundable")} for ${C("name")} (${O(id, "id")}, ${O(id, "item|lower")}). It's waiting for your approval.`);
-  if (emailOk) parts.push(refundOk ? "I've also drafted a confirmation email. It can't go out until the refund is done." : "I've drafted a refund confirmation email, but I haven't prepared a refund, so it can't be sent until one is done.");
+  if (refundOk) parts.push(`I've prepared a refund for ${C("name")} (${O(id, "id")}, ${O(id, "item|lower")}). It's waiting for your approval.`);
+  if (emailOk) parts.push("I've also picked the refund confirmation template. The server writes the email from the refund record once the refund is done, so it can't go out before then.");
+  else if (lastEmail && /doesn't fit/.test(String(lastEmail.value))) parts.push("I didn't draft a confirmation email: there's no refund for this order done or waiting for approval, so no template fits. Prepare the refund first, or write the email yourself.");
   else parts.push("I couldn't write the confirmation email with values from the records, so there's no email to approve.");
   if (refundOk && desk.needsPickupInspection)
-    parts.push(`**Before you approve the refund:** policy §2 says furniture over {{policy.inspection_threshold}} needs a pickup inspection first. I don't have an inspection result on record, so approve it only once the desk has passed inspection.`);
+    parts.push(`**Before you approve the refund:** policy §2 says furniture over the inspection threshold (below) needs a pickup inspection first. I don't have an inspection result on record, so approve it only once the ${O(id, "item|lower")} has passed inspection.`);
   if (badAnswer) parts.push(badAnswer.replace(/^- /, ""));
   return answer({
     status: "needs_input",
     answer: parts.join("\n\n"),
     sources: [desk.sourceId, "refund-policy#s1", "refund-policy#s2", "refund-policy#s3"],
     missing: refundOk && desk.needsPickupInspection ? [`Pickup inspection result for ${O(id, "id")}`] : [],
-    figures: [{ label: `${O(id, "item")}, refundable`, factId: `order.${id}.refundable` }],
+    figures: [`order.${id}.refundable`, ...(desk.needsPickupInspection ? ["policy.inspection_threshold"] : [])],
   });
 }
