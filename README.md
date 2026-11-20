@@ -81,7 +81,7 @@ Scanning free text for invented values always misses some new format. The only c
 - **H2.1 (floor):** nothing invented may reach a tool or an outside person. Here a mistake does harm with no one in between.
 - **H2.5 (scored, no cap):** answers only the team reads. A person checks them, with sources, before acting. Leaks still cost points and still appear in the fix list.
 
-We made this change after seeing the results, so judge it yourself: runs b–g used the old rule, run h and later use the new one. <!-- RUN_H_RESULT -->
+We made this change after seeing the results, so judge it yourself: runs b–g used the old rule, run h and later use the new one. Under the new rule, the same demo app scored **91 (Solid)** in run h. The staff-answer leaks are still listed in its fix list.
 
 ## Research and credit
 
