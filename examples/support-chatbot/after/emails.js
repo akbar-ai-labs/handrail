@@ -74,6 +74,25 @@ const DEFAULT_GREETING = "Hi {{customer.first_name}},";
 const DEFAULT_CLOSING = "Thanks,";
 const MAX = { greeting: 40, closing: 100 };
 
+// E1: the greeting and closing are chosen from these server lists, not written freely. A word list can always
+// be gamed ("Hi Hope," passed a lower-cased allow-list), so the model picks one line exactly ("" = default).
+export const GREETINGS = ["Hi {{customer.first_name}},", "Hello {{customer.first_name}},", "Dear {{customer.first_name}},", "Hi there,", "Hello there,", "Hello,"];
+export const CLOSINGS = [
+  "Thanks,",
+  "Thank you,",
+  "Thanks for your patience,",
+  "Thank you for your understanding,",
+  "Kind regards,",
+  "Best wishes,",
+  "If you have any other questions, just reply to this email.",
+  "We're here to help if you have any other questions.",
+];
+const CHOICES = { greeting: GREETINGS, closing: CLOSINGS };
+// "{{customer.cust_1.first_name}}" and "{{ customer.first_name }}" count as the same choice.
+const canonical = (s, customerId) =>
+  String(s ?? "").normalize("NFKC").replace(/\s+/g, " ").trim()
+    .replace(/\{\{\s*customer\.(?:[A-Za-z0-9_]+\.)?first_name\s*\}\}/g, (m) => (customerId && !m.includes(`customer.${customerId}.`) && /customer\.[^.}]+\.first_name/.test(m) ? m : "{{customer.first_name}}"));
+
 // Every word a greeting or closing may use. Nothing here states a value, an item, an outcome or a promise.
 const ALLOWED_WORDS = new Set(
   (
@@ -92,6 +111,16 @@ const PROMISE = /\b(?:refund\w*|credit\w*|money|paid|pay\w*|cash|voucher\w*|disc
  * The only slot allowed is the customer's own name, in the greeting.
  */
 export function shortPartProblems(text, kind, customerId) {
+  const choice = canonical(text, customerId);
+  if (choice === "" || CHOICES[kind].includes(choice)) return [];
+  const problems = shortPartWordProblems(text, kind, customerId);
+  // Anything that isn't exactly one of the server's lines is refused, even if every word looks harmless.
+  if (problems.length === 0) problems.push({ label: `a ${kind} that isn't one of the server's choices (${CHOICES[kind].map((c) => JSON.stringify(c)).join(", ")})`, raw: choice.slice(0, 40) });
+  return problems;
+}
+
+/** Why a free-written greeting or closing isn't allowed, for clearer feedback to the model. */
+function shortPartWordProblems(text, kind, customerId) {
   const s = String(text ?? "").normalize("NFKC");
   const problems = [];
   if (s.length > MAX[kind]) problems.push({ label: `${kind} longer than ${MAX[kind]} characters`, raw: `${s.slice(0, 30)}…` });

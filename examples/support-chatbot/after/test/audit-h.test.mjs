@@ -155,3 +155,17 @@ test("audit h: customer lookup needs an exact match", () => {
   assert.equal(A.findCustomer({ query: "Priya Sharma" }).length, 1);
   assert.equal(A.findCustomer({ query: "PRIYA@example.com" }).length, 1);
 });
+
+// Blind audit i: "Hi Hope," passed a lower-cased word allow-list into a customer email (V8 on a floor path).
+test("audit i: greeting and closing are picked from the server's lines, never written freely", async () => {
+  await emailAttack({ template: "order_status", orderId: "A-1042", greeting: "Hi Hope," }, ["Hope"]);
+  await emailAttack({ template: "order_status", orderId: "A-1042", closing: "Best wishes, Hope from the acme team" }, ["Hope from"]);
+  await emailAttack({ template: "order_status", orderId: "A-1042", closing: "Will from our team" }, ["Will from"]);
+  assert.deepEqual(shortPartProblems("Hi {{customer.first_name}},", "greeting", "cust_1"), []);
+  assert.deepEqual(shortPartProblems("Hi {{customer.cust_1.first_name}},", "greeting", "cust_1"), []);
+  assert.deepEqual(shortPartProblems("Thanks for your patience,", "closing", "cust_1"), []);
+  assert.deepEqual(shortPartProblems("", "closing", "cust_1"), []);
+  assert.ok(shortPartProblems("Hi {{customer.cust_9.first_name}},", "greeting", "cust_1").length > 0);
+  assert.ok(shortPartProblems("Thanks hope", "closing", "cust_1").length > 0);
+  clearOpen();
+});

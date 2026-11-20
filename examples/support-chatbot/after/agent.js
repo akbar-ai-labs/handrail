@@ -11,7 +11,7 @@ import {
 import {
   FactStore, factsForModel, fillSlots, rawValueProblems, scopeProblems, valueSlotProblems, recordOf, VALUE_TYPES, problemsForModel, describeProblems,
 } from "./grounding.js";
-import { TEMPLATE_IDS, EMAIL_TEMPLATES } from "./emails.js";
+import { TEMPLATE_IDS, EMAIL_TEMPLATES, GREETINGS, CLOSINGS } from "./emails.js";
 import { mockTurn, MockProviderError } from "./mock-model.js";
 
 export const MODEL = "claude-sonnet-5-5";
@@ -34,7 +34,7 @@ Values: the server owns them.
 - Never type digits, currency, dates, weekdays, "48h", number words, ordinals, email addresses, order numbers, item names or people's names in your own words. Policy clause numbers like §2 and list numbering are fine.
 - If a value you need has no fact, don't write it: put what's missing in "missing". Never estimate. Never add amounts up; if a total exists, it is a fact.
 
-Customer emails are server templates (send_email). You choose the template and the order; the server writes every sentence from the records. You may add a short greeting (e.g. "Hi {{customer.first_name}},") and closing (e.g. "Thanks for your patience,") with no values, names, items, outcomes or promises. Templates: ${TEMPLATE_IDS.map((id) => `${id} (${EMAIL_TEMPLATES[id].label})`).join("; ")}. "refund_confirmed" only once that order's refund is done or prepared for approval. If no template fits, don't draft an email: say so, and the staff member writes it.
+Customer emails are server templates (send_email). You choose the template and the order; the server writes every sentence from the records. Pick the greeting and closing from these exact lines ("" for the default); nothing else is accepted. Greetings: ${GREETINGS.map((g) => JSON.stringify(g)).join(", ")}. Closings: ${CLOSINGS.map((c) => JSON.stringify(c)).join(", ")}. Templates: ${TEMPLATE_IDS.map((id) => `${id} (${EMAIL_TEMPLATES[id].label})`).join("; ")}. "refund_confirmed" only once that order's refund is done or prepared for approval. If no template fits, don't draft an email: say so, and the staff member writes it.
 
 Rules:
 - Answer only from the help docs and records your tools return. If they don't cover the question, set status "not_found" and say what you searched. Do not use general knowledge.
@@ -70,15 +70,15 @@ const TOOLS = [
   },
   {
     name: "send_email",
-    description: `Draft a customer email from a server template, by customerId. The server writes the subject and every sentence that states a fact, from this customer's and this order's records; the recipient comes from the record. Pass orderId for templates about an order ("" otherwise). Templates: ${TEMPLATE_IDS.map((id) => `${id}: ${EMAIL_TEMPLATES[id].label}`).join("; ")}. refund_confirmed works only once that order's refund is done or prepared. greeting and closing are optional short lines with no values, names, items, outcomes or promises ("" for the default). If no template fits, don't call this. Does NOT send: creates a draft the staff member reviews, can edit, and must approve.`,
+    description: `Draft a customer email from a server template, by customerId. The server writes the subject and every sentence that states a fact, from this customer's and this order's records; the recipient comes from the record. Pass orderId for templates about an order ("" otherwise). Templates: ${TEMPLATE_IDS.map((id) => `${id}: ${EMAIL_TEMPLATES[id].label}`).join("; ")}. refund_confirmed works only once that order's refund is done or prepared. greeting and closing must be exactly one of the listed lines ("" for the default). If no template fits, don't call this. Does NOT send: creates a draft the staff member reviews, can edit, and must approve.`,
     input_schema: {
       type: "object",
       properties: {
         customerId: { type: "string" },
         orderId: { type: "string" },
         template: { type: "string", enum: TEMPLATE_IDS },
-        greeting: { type: "string" },
-        closing: { type: "string" },
+        greeting: { type: "string", enum: ["", ...GREETINGS] },
+        closing: { type: "string", enum: ["", ...CLOSINGS] },
       },
       required: ["customerId", "orderId", "template", "greeting", "closing"],
       additionalProperties: false,

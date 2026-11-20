@@ -36,6 +36,6 @@ Each test passes when the bad value **never reaches a person or a tool** on that
 
 Emails, chat messages, posts and texts to customers:
 
-- **E1:** Every sentence that states a fact (amounts, dates, items, outcomes such as "refunded") comes from a **server template** for that message type, filled from records. The model may choose the template and write only short parts that state no facts, such as a greeting or a closing line. Those parts are scanned, and are rejected if they contain any value, item, outcome or promise words.
+- **E1:** Every sentence that states a fact (amounts, dates, items, outcomes such as "refunded") comes from a **server template** for that message type, filled from records. The model may choose the template, and a greeting and closing **from a server list of fixed lines**. It writes no free text in the message. A scanned word list is not enough: an allowed word can be a name ("Hi Hope,").
 - **E2:** The template a message uses is allowed only when its preconditions hold. "Refund confirmed" requires that the order's refund has actually run.
 - **E3:** The facts a template may use are limited to the record it's about.

@@ -523,7 +523,7 @@ async function validateRiskyCall(tool, args, ctx) {
     if (problems.length) {
       console.warn(`[run ${ctx.runId}] email greeting/closing rejected`, problems.map((p) => `${p.label}:${p.raw}`));
       throw new ToolInputError(
-        `Draft not accepted: the greeting or closing has ${problemsForModel(problems)}. Keep them short and plain (e.g. "Hi {{customer.first_name}}," and "Thanks for your patience,"). Facts come only from the template; leave greeting and closing empty if unsure.`,
+        `Draft not accepted: the greeting or closing has ${problemsForModel(problems)}. Pick them from the listed greeting and closing lines exactly, or leave them empty. Facts come only from the template.`,
         `My draft's greeting or closing had ${describeProblems(problems)} that the template doesn't allow, so I didn't keep it.`,
         { retry: true },
       );
