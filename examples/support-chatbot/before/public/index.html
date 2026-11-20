@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Acme Support</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#111}
+  #log{display:flex;flex-direction:column;gap:12px;margin-bottom:16px}
+  .me{align-self:flex-end;background:#2563eb;color:#fff;padding:10px 14px;border-radius:14px}
+  .bot{align-self:flex-start;background:#f1f5f9;padding:10px 14px;border-radius:14px;white-space:pre-wrap}
+  form{display:flex;gap:8px} input{flex:1;padding:10px;border:1px solid #cbd5e1;border-radius:10px}
+  button{padding:10px 16px;border:0;border-radius:10px;background:#111;color:#fff}
+  .spin{width:18px;height:18px;border:3px solid #cbd5e1;border-top-color:#111;border-radius:50%;animation:s 1s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+  <h1>Acme Support ✨</h1>
+  <div id="log"></div>
+  <form id="f"><input id="q" placeholder="Ask anything…" autocomplete="off"><button>Send</button></form>
+<script>
+const log = document.getElementById('log');
+function add(cls, html) { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; log.appendChild(d); return d; }
+document.getElementById('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const q = document.getElementById('q'); const text = q.value.trim(); if (!text) return; q.value = '';
+  add('me', text);
+  const wait = add('bot', '<div class="spin"></div>');
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text }) });
+    const j = await r.json();
+    wait.textContent = j.reply ?? ('Something went wrong: ' + j.error);
+  } catch (err) {
+    wait.textContent = 'Something went wrong.';
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "handrail",
+  "version": "0.1.0",
+  "description": "Makes coding agents build AI features people can trust: sources, honest uncertainty, visible steps, approval before risky actions, undo, helpful failures, corrections and clear labelling. Plus a 0-100 audit.",
+  "author": { "name": "Akbar Ahmed Khan", "url": "https://github.com/akbar-ai-labs" },
+  "homepage": "https://github.com/akbar-ai-labs/handrail",
+  "repository": "https://github.com/akbar-ai-labs/handrail",
+  "license": "MIT",
+  "keywords": ["ai-ux", "trust", "human-in-the-loop", "approvals", "citations", "agents", "claude-code", "agent-skills"]
+}

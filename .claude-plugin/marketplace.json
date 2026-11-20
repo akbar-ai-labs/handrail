@@ -1,0 +1,18 @@
+{
+  "name": "handrail",
+  "owner": { "name": "Akbar Ahmed Khan", "url": "https://github.com/akbar-ai-labs" },
+  "metadata": { "description": "Handrail: AI features people can trust." },
+  "plugins": [
+    {
+      "name": "handrail",
+      "source": "./",
+      "description": "Makes coding agents build AI features people can trust, and audits existing ones out of 100.",
+      "version": "0.1.0",
+      "author": { "name": "Akbar Ahmed Khan", "url": "https://github.com/akbar-ai-labs" },
+      "homepage": "https://github.com/akbar-ai-labs/handrail",
+      "repository": "https://github.com/akbar-ai-labs/handrail",
+      "license": "MIT",
+      "category": "development"
+    }
+  ]
+}
