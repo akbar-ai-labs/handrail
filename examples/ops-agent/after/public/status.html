@@ -2,23 +2,69 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Copperline Parcel status (demo)</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 40px auto; padding: 0 16px; color: #222; }
-    .post { border-bottom: 1px solid #eee; padding: 12px 0; }
-    .muted { color: #666; font-size: .85rem; }
+    :root {
+      --bg: #F4F2EE; --surface: #FFFFFF; --sunken: #ECE9E3; --line: #DEDAD2; --ink: #1A1916; --ink-2: #57534B; --ink-3: #8A857B;
+      --rail: #E8A317; --amber: #8A5A00; --amber-tint: #FBF1DA; --danger: #B42318; --danger-tint: #FDECEA; --success: #1E7A4C; --success-tint: #E7F4EC; --info: #2457A6; --info-tint: #E8EFFA;
+      --font: "Segoe UI Variable", "Segoe UI", Inter, -apple-system, system-ui, sans-serif;
+      --mono: "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 40px 24px 64px; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+    .mark { position: relative; width: 32px; height: 32px; border-radius: 8px; background: var(--ink); color: #fff; font-weight: 700; font-size: 17px; line-height: 1; display: grid; place-items: center; padding-bottom: 3px; box-sizing: border-box; }
+    .mark i { position: absolute; left: 8px; right: 8px; bottom: 5px; height: 2px; border-radius: 2px; background: var(--rail); }
+    h1 { font-size: 20px; line-height: 28px; margin: 0; font-weight: 600; letter-spacing: -.01em; }
+    .demo { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+    .banner { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-radius: 10px; font-size: 16px; font-weight: 600; margin-bottom: 32px; border: 1px solid transparent; }
+    .banner.ok { background: var(--success-tint); color: var(--success); border-color: #BFE0CC; }
+    .banner.warn { background: var(--amber-tint); color: var(--amber); border-color: #EFD49A; }
+    .banner .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; flex: none; }
+    h2 { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 12px; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.04); padding: 8px 20px; }
+    .post { position: relative; padding: 16px 0 16px 24px; }
+    .post + .post { border-top: 1px solid var(--line); }
+    .post::before { content: ""; position: absolute; left: 4px; top: 22px; width: 9px; height: 9px; border-radius: 50%; background: var(--surface); border: 2px solid var(--ink-3); }
+    .post.Resolved::before { border-color: var(--success); background: var(--success); }
+    .post.Investigating::before, .post.Identified::before { border-color: var(--rail); background: var(--rail); }
+    .post.Monitoring::before { border-color: var(--info); background: var(--info); }
+    .lbl { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--sunken); color: var(--ink-2); margin-right: 8px; }
+    .Resolved .lbl { background: var(--success-tint); color: var(--success); }
+    .Investigating .lbl, .Identified .lbl { background: var(--amber-tint); color: var(--amber); }
+    .Monitoring .lbl { background: var(--info-tint); color: var(--info); }
+    .post strong { font-size: 15px; }
+    .post p { margin: 6px 0; color: var(--ink-2); }
+    .muted { color: var(--ink-3); font-size: 12px; }
+    .mono { font-family: var(--mono); }
+    .empty { padding: 16px 0; color: var(--ink-2); }
+    footer { margin-top: 24px; font-size: 12px; color: var(--ink-3); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   </style>
 </head>
 <body>
-  <h1>Copperline Parcel status</h1>
-  <p class="muted">Demo page. A fake public status page; nothing here is real.</p>
-  <div id="posts"></div>
+  <div class="wrap">
+    <header>
+      <div class="mark" aria-hidden="true">C<i></i></div>
+      <h1>Copperline Parcel status</h1>
+      <span class="demo">Demo page. A fake public status page; nothing here is real.</span>
+    </header>
+    <div id="banner"></div>
+    <h2>Incident updates</h2>
+    <div class="card"><div id="posts"></div></div>
+    <footer><span>Updates are drafted with AI help and approved by our on-call team.</span><span>Times in UTC</span></footer>
+  </div>
   <script>
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const cls = (l) => String(l ?? "").replace(/[^A-Za-z]/g, "");
     fetch("/api/status-page").then((r) => r.json()).then((d) => {
+      const latest = d.posts[d.posts.length - 1];
+      const ok = !latest || latest.label === "Resolved";
+      document.getElementById("banner").innerHTML = `<div class="banner ${ok ? "ok" : "warn"}" role="status"><span class="dot"></span>${ok ? "All systems are working normally." : `${esc(latest.label)}: ${esc(latest.title)}`}</div>`;
       document.getElementById("posts").innerHTML = d.posts.length
-        ? d.posts.map((p) => `<div class="post"><strong>${esc(p.label)}: ${esc(p.title)}</strong><p>${esc(p.text)}</p><div class="muted">${esc(p.publishedAt.slice(0, 16).replace("T", " "))} UTC · ${esc(p.aiLabel)}</div></div>`).join("")
-        : "<p>All systems are working normally. No incidents posted.</p>";
+        ? [...d.posts].reverse().map((p) => `<div class="post ${cls(p.label)}"><span class="lbl">${esc(p.label)}</span><strong>${esc(p.title)}</strong><p>${esc(p.text)}</p><div class="muted"><span class="mono">${esc(p.publishedAt.slice(0, 16).replace("T", " "))} UTC</span> · ${esc(p.aiLabel)}</div></div>`).join("")
+        : '<p class="empty">All systems are working normally. No incidents posted.</p>';
     }).catch(() => { document.getElementById("posts").textContent = "The status page couldn't load. Try again in a minute."; });
   </script>
 </body>
