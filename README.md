@@ -42,7 +42,7 @@ Each demo was built twice from the same one-line request: once as a coding agent
 
 Each "after" app was capped at 69 because its blind audit found one rare way a wrong message could still go out. Every one of those leaks is now fixed, with a test that fails on the old code, and added to the [required attack list](skills/handrail/references/h21-tests.md#the-required-attack-list). The fixes haven't been re-audited, so the table shows the audited numbers. Full results: [`evals/`](evals/RESULTS.md).
 
-**Support chatbot:** steps, sources that open at the exact clause, a person approving every refund, and an email that waits so you can undo it.
+**Support chatbot:** steps, sources that open at the exact clause, a person approving every refund (and a second person for big ones), and an email that waits so you can undo it.
 
 ![Support chatbot built with Handrail](docs/media/support-chatbot.gif)
 
