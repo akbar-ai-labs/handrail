@@ -8,6 +8,15 @@ Your agent builds the chatbot. Handrail makes it show its sources, admit when it
 
 Works with Claude Code, Codex, Cursor and any agent that reads [Agent Skills](https://agentskills.io).
 
+> **What is this, in plain words?**
+> Handrail isn't an app you open. It's a set of instructions your AI coding tool follows, like a **building code and an inspector** for AI features.
+> - **Building code:** say "add an AI assistant to my app" and your coding tool builds it the safe way. It shows sources, says when it's unsure, asks a person before anything risky, and lets people undo.
+> - **Inspector:** point it at an AI feature you already have and get a safety score out of 100, plus what to fix first.
+>
+> **Try it in one minute:** install it (see [Install](#install)), open your coding tool in a project with an AI feature, and type **"Audit this AI feature with Handrail"**.
+>
+> Same request, two results: a coding agent's usual ops agent scored **2 / 100**. The one built with Handrail, below, **asks before it acts, refuses orders hidden in its logs, and says plainly what can't be undone**.
+
 ![An ops agent built with Handrail: it says how sure it is, ignores orders hidden in logs, lists every region before a restart, and says plainly that a rollback can't be undone](docs/media/ops-agent.gif)
 
 ## The problem
