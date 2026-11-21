@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Copperline ops agent</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 980px; margin: 24px auto; padding: 0 16px; color: #222; }
+    h1 { margin-bottom: 4px; }
+    h2 { font-size: 1.05rem; margin: 20px 0 8px; }
+    .muted { color: #666; font-size: .9rem; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .box { border: 1px solid #ddd; border-radius: 6px; padding: 12px; margin: 10px 0; }
+    .ai { display: inline-block; font-size: .75rem; background: #eef; color: #335; border-radius: 4px; padding: 1px 6px; }
+    .warn { background: #fff7e0; border-color: #e8c66a; }
+    .bad { background: #fdecec; border-color: #e5a1a1; }
+    .ok { background: #eef8ee; border-color: #a6d3a6; }
+    .chip { display: inline-block; border: 1px solid #ccd; border-radius: 12px; padding: 1px 8px; margin: 2px 4px 2px 0; font-size: .8rem; cursor: pointer; background: #fafaff; }
+    .tag { font-size: .75rem; border-radius: 4px; padding: 1px 6px; background: #eee; }
+    .tag.likely { background: #e6f0ff; } .tag.possible { background: #f2f2f2; } .tag.notsure { background: #f7f0e6; }
+    .steps li { margin: 2px 0; } .steps .running { font-weight: 600; } .steps .failed, .steps .skipped { color: #a33; }
+    form { display: flex; gap: 8px; } input[type=text], textarea { flex: 1; padding: 8px; font: inherit; }
+    textarea { width: 100%; box-sizing: border-box; min-height: 70px; }
+    button { padding: 6px 12px; cursor: pointer; }
+    button.primary { background: #224; color: #fff; border: 0; border-radius: 4px; }
+    button.danger { background: #a22; color: #fff; border: 0; border-radius: 4px; }
+    nav button { border: 0; background: none; border-bottom: 2px solid transparent; }
+    nav button.on { border-bottom-color: #224; font-weight: 600; }
+    table { border-collapse: collapse; width: 100%; font-size: .85rem; } td, th { border-bottom: 1px solid #eee; padding: 4px; text-align: left; vertical-align: top; }
+    #drawer { position: fixed; top: 0; right: 0; width: 420px; height: 100%; background: #fff; border-left: 1px solid #ccc; padding: 16px; overflow: auto; display: none; box-shadow: -4px 0 12px #0002; }
+    #drawer pre { white-space: pre-wrap; font-size: .8rem; } .hl { background: #fff1a8; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="row" style="justify-content: space-between">
+      <h1>Ops agent <span class="ai">AI</span></h1>
+      <div class="row">
+        <span id="who" class="muted"></span>
+        <select id="person"></select><button id="signin">Sign in</button>
+        <button id="kill" class="danger" title="Stops running investigations, withdraws proposals and holds scheduled messages">Switch the agent off</button>
+      </div>
+    </div>
+    <p id="scope"></p>
+    <p class="muted" id="data"></p>
+    <p class="muted" id="usage"></p>
+    <div id="killbanner" class="box bad hidden"></div>
+  </header>
+
+  <nav class="row">
+    <button data-tab="investigate" class="on">Investigate</button>
+    <button data-tab="approvals">Waiting for approval <span id="pendingCount"></span></button>
+    <button data-tab="outbox">Outbox</button>
+    <button data-tab="history">What the agent did</button>
+    <button data-tab="records">Records</button>
+    <button data-tab="feedback">Feedback</button>
+    <a href="/status.html" target="_blank" style="margin-left:auto">Public status page ↗</a>
+  </nav>
+
+  <section id="tab-investigate">
+    <form id="ask">
+      <input id="q" type="text" placeholder="e.g. Checkout is slow in ap-south. Page whoever owns it and update the status page." />
+      <button class="primary">Investigate</button>
+    </form>
+    <p class="muted">The agent reads records and prepares actions. Nothing runs until a person approves it.</p>
+    <div id="run"></div>
+  </section>
+  <section id="tab-approvals" class="hidden"><div id="approvals"></div></section>
+  <section id="tab-outbox" class="hidden"><div id="outbox"></div></section>
+  <section id="tab-history" class="hidden"><div id="history"></div></section>
+  <section id="tab-records" class="hidden"><div id="records"></div></section>
+  <section id="tab-feedback" class="hidden"><div id="feedback"></div></section>
+
+  <aside id="drawer"><button id="closeDrawer">Close</button><div id="drawerBody"></div></aside>
+  <script src="/app.js"></script>
+</body>
+</html>

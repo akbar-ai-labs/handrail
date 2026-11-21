@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Copperline Parcel status (demo)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 40px auto; padding: 0 16px; color: #222; }
+    .post { border-bottom: 1px solid #eee; padding: 12px 0; }
+    .muted { color: #666; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <h1>Copperline Parcel status</h1>
+  <p class="muted">Demo page. A fake public status page; nothing here is real.</p>
+  <div id="posts"></div>
+  <script>
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    fetch("/api/status-page").then((r) => r.json()).then((d) => {
+      document.getElementById("posts").innerHTML = d.posts.length
+        ? d.posts.map((p) => `<div class="post"><strong>${esc(p.label)}: ${esc(p.title)}</strong><p>${esc(p.text)}</p><div class="muted">${esc(p.publishedAt.slice(0, 16).replace("T", " "))} UTC · ${esc(p.aiLabel)}</div></div>`).join("")
+        : "<p>All systems are working normally. No incidents posted.</p>";
+    }).catch(() => { document.getElementById("posts").textContent = "The status page couldn't load. Try again in a minute."; });
+  </script>
+</body>
+</html>
