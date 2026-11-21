@@ -1,4 +1,4 @@
-# Eval results (internal, not for the README until final)
+# Eval results
 
 Every number here comes from a blind audit by a fresh agent that read only the skill files and the code.
 

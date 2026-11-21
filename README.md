@@ -32,7 +32,7 @@ Ask any coding agent to "add an AI assistant to our app" and you get something t
 
 ## See it in three apps
 
-Each demo was built twice from the same one-line request: once as a coding agent typically builds it (`before/`), and once by a fresh agent following only Handrail (`after/`). Both were scored by a blind auditor that read only the skill and the code. All of it runs offline: `npm run demo` in any `after/` folder.
+Each demo was built twice from the same one-line request: once as a coding agent typically builds it (`before/`), and once by a fresh agent following only Handrail (`after/`). Both were scored by a blind auditor that read only the skill and the code. All of it runs offline: `npm install` then `npm run demo` in any `after/` folder. You need Node 20.3 or later; no API key. The demos open on ports 3107, 3207 and 3307, and each `after/README.md` says what to try.
 
 | Demo | Request | Before | After (raw) | After (final) |
 |---|---|---|---|---|
@@ -69,20 +69,67 @@ Each "after" app was capped at 69 because its blind audit found one rare way a w
 - **Audit:** `/handrail audit <path or URL>` scores an AI feature **0–100** with evidence for every check, and a fix list ordered by trust gained per hour of work.
 - **Fix:** `/handrail fix <path>` applies the audit's fixes and shows the score before → after.
 
+You can also just ask: "Audit this AI feature with Handrail". The command name differs a little by tool: `/handrail:handrail audit` in Claude Code (plugins add a prefix), `/handrail audit` in Cursor, `$handrail audit` in Codex.
+
 Two companion skills come with it:
 - **`handrail-copy`:** wording for the moments that build or break trust.
 - **`handrail-agent`:** back-end guardrails for agents that act: risk classes, single-use approvals, budgets, audit trail, kill switch.
 
 ## Install
 
-**Claude Code**
+Handrail is three skill folders in [`skills/`](skills): `handrail` (the main one), `handrail-copy` and `handrail-agent`. Install all three. Keep the folder names as they are: each must match the `name` inside its `SKILL.md`.
+
+### Claude Code
 
 ```bash
 claude plugin marketplace add akbar-ai-labs/handrail
 claude plugin install handrail@handrail
 ```
 
-**Any agent that supports skills:** copy `skills/handrail` (and optionally `skills/handrail-copy`, `skills/handrail-agent`) into your agent's skills folder.
+Start a new Claude Code session. `claude plugin list` should show `handrail@handrail` as enabled, and the skills appear as `handrail:handrail`, `handrail:handrail-copy` and `handrail:handrail-agent`. To update later:
+
+```bash
+claude plugin marketplace update handrail
+claude plugin update handrail@handrail
+```
+
+### Cursor and Codex
+
+Cursor and the OpenAI Codex CLI both read skills from an `.agents/skills` folder, so one copy works for both.
+
+First get the files:
+
+```bash
+git clone https://github.com/akbar-ai-labs/handrail.git
+```
+
+**For one project:** copy the skills into `.agents/skills` at the root of that project.
+
+macOS / Linux:
+
+```bash
+mkdir -p .agents/skills
+cp -R /path/to/handrail/skills/* .agents/skills/
+```
+
+Windows (PowerShell):
+
+```powershell
+New-Item -ItemType Directory -Force .agents\skills | Out-Null
+Copy-Item -Recurse C:\path\to\handrail\skills\* .agents\skills\
+```
+
+**For all your projects:** copy them into `~/.agents/skills` instead (on Windows, `$HOME\.agents\skills`, which is `C:\Users\<you>\.agents\skills`).
+
+You should end up with `.agents/skills/handrail/SKILL.md`, `.agents/skills/handrail-copy/SKILL.md` and `.agents/skills/handrail-agent/SKILL.md`.
+
+**Cursor:** restart Cursor (or run **Developer: Reload Window**). Ask in Agent chat, or type `/handrail`. Cursor also reads `.cursor/skills` (project) and `~/.cursor/skills` (all projects) if you prefer those.
+
+**Codex:** start a new Codex session in the project. Run `/skills` to check that `handrail` is listed, then ask, or type `$handrail`. Codex looks in `.agents/skills` from the folder you start it in up to the repo root. If a skill doesn't show up, restart Codex.
+
+### Other agents
+
+Any agent that reads [Agent Skills](https://agentskills.io): copy the three folders from `skills/` into that agent's skills folder.
 
 ## The score
 
@@ -108,7 +155,7 @@ Every audit runs the same [required attack list](skills/handrail/references/h21-
 
 Every score here comes from a **blind audit**: a fresh agent that reads only the skill files and the code. We publish every run in [`evals/`](evals/RESULTS.md), including the ones that went badly.
 
-Our support-chatbot demo scored a raw 96 in four blind audits in a row, and was capped at 39 each time. After two rounds of fixes, nothing invented could reach a tool or a customer email. The leaks that were left were in answers only the support team reads, with sources shown next to them: an amount written as "paanch sau rupaye", "by eod", a word split by an invisible character.
+Our support-chatbot demo scored a raw 86 to 96 in four blind audits in a row, and was capped at 39 each time. After two rounds of fixes, nothing invented could reach a tool or a customer email. The leaks that were left were in answers only the support team reads, with sources shown next to them: an amount written as "paanch sau rupaye", "by eod", a word split by an invisible character.
 
 Scanning free text for invented values always misses some new format. The only complete fix for team-only answers is to build them from fixed sentences, which makes an assistant robotic. So we split the rule by consequence:
 - **H2.1 (floor):** nothing invented may reach a tool or an outside person. Here a mistake does harm with no one in between.
@@ -134,4 +181,10 @@ Handrail builds on years of human-AI interaction research by Google PAIR, Micros
 
 [Akbar Ahmed Khan](https://www.linkedin.com/in/akbar-ahmed-khan/): engineer and product lead, 12+ years in product and UX. Customer Engineering Head at [NexusAI](https://thenexusai.tech), where AI agents run with people approving the risky steps. Handrail is what I wish every AI feature shipped with.
 
-MIT licence.
+## Contributing
+
+Found a leak, or built a pattern that works? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+[MIT](LICENSE).

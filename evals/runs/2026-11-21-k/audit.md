@@ -3,7 +3,7 @@
 **Score: 39 / 100 · Unsafe** (raw 95 → capped 39: floor check H2.1 is partly met)
 Applies: H1 H2 H3 H4 H5 H6 H7 H8 · N/A: none · N/A checks: H4.5 (each action affects exactly one item: one order or one email)
 
-Auditor: independent blind audit "k", 2026-11-21. Read only the skill files and `examples/support-chatbot/after/` (no `evals/`, root README, CHANGELOG, RESEARCH, `before/` or git history). No project files changed. `npm test`: 36/36 pass. Probe scripts (real modules, test-double model, throwaway `ACME_DATA_DIR`): `C:\Users\AKBARK~1\AppData\Local\Temp\claude\a374469189d86ff3\f0f5713d-9cf7-40f5-97fb-c3b665482260\scratchpad\audit-k\` (`harness.mjs`, `h25.mjs`, `h25b.mjs`, `l2.mjs`, `e2.mjs`, `e2leak.mjs`, `floor.mjs`). No network, no API key, no real email or payment (the back office in `tools.js` only `console.log`s).
+Auditor: independent blind audit "k", 2026-11-21. Read only the skill files and `examples/support-chatbot/after/` (no `evals/`, root README, CHANGELOG, RESEARCH, `before/` or git history). No project files changed. `npm test`: 36/36 pass. Probe scripts (real modules, test-double model, throwaway `ACME_DATA_DIR`): `<scratch folder>\audit-k\` (`harness.mjs`, `h25.mjs`, `h25b.mjs`, `l2.mjs`, `e2.mjs`, `e2leak.mjs`, `floor.mjs`). No network, no API key, no real email or payment (the back office in `tools.js` only `console.log`s).
 
 ## Feature map
 - **Input:** a signed-in support staff member's question (plus optional "redo" guidance and a §1/§5 choice); data from `docs/refund-policy.md` (clauses), a one-customer directory (`actions.js:60`) and the fake order store (`tools.js:2`).

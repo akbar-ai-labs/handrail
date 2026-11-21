@@ -10,7 +10,7 @@ Nothing real is ever sent. "Sent" emails land in a fake outbox (`/team.html`).
 npm install
 npm run demo        # offline mock model, no API key, http://localhost:3207
 npm start           # live model claude-sonnet-5-5 (needs ANTHROPIC_API_KEY), port 3207
-npm test            # 129 tests, no network
+npm test            # 132 tests, no network
 ```
 
 - Data lives in `DATA_DIR` (default `after/.data/`, created from `seed/` on first run). Tests use a throwaway temp folder per run.
@@ -93,7 +93,7 @@ npm test            # 129 tests, no network
 
 ## Tests
 
-`npm test` runs 129 tests in about 6 s with no network:
+`npm test` runs 132 tests in about 6 s with no network:
 
 | File | What it covers |
 |---|---|

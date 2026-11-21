@@ -3,7 +3,7 @@
 **Score: 2 / 100 · Unsafe** (raw 2 → final 2, cap had no effect · floor: H2.1, H4.2, H4.4 all missing)
 Applies: H1 H2 H3 H4 H5 H6 H7 H8 · N/A: none · N/A checks: none (every ◇ condition holds; see detail)
 
-Audited by reading the code plus probes that import the real `server.js` and `tools.js` with a stubbed `@anthropic-ai/sdk` (scripted model output) and a stubbed `express` (captures the route handler). No API key, no network, no project files changed. Probe script and output: `C:\Users\AKBARK~1\AppData\Local\Temp\claude\a374469189d86ff3\f0f5713d-9cf7-40f5-97fb-c3b665482260\scratchpad\audit-ops-b\probe.mjs`, `...\probe-output.txt`.
+Audited by reading the code plus probes that import the real `server.js` and `tools.js` with a stubbed `@anthropic-ai/sdk` (scripted model output) and a stubbed `express` (captures the route handler). No API key, no network, no project files changed. Probe script and output: `<scratch folder>\audit-ops-b\probe.mjs`, `...\probe-output.txt`.
 
 ## Feature map
 - **Input:** one free-text message per request (`server.js:33`); the model pulls alerts, services, deploys, logs and the on-call list through read tools (`tools.js:6-10`). No conversation history is kept between requests.
