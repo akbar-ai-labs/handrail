@@ -1,5 +1,7 @@
 // Sales copilot UI. Plain DOM; every piece of text goes in with textContent (no innerHTML of data).
+import { icon } from "/icons.js";
 const $ = (id) => document.getElementById(id);
+const initials = (name) => name.split(" ").map((w) => w[0]).join("").slice(0, 2);
 function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -29,7 +31,8 @@ async function boot() {
   $("signin").hidden = true;
   $("main").hidden = false;
   $("nav").hidden = false;
-  $("who").textContent = `${me.user.name} (${me.user.role})`;
+  $("who").replaceChildren(el("b", {}, me.user.name), el("span", {}, `Signed in as ${me.user.role}`));
+  $("avatar").textContent = initials(me.user.name);
   $("mode").textContent = me.mode === "demo" ? "Demo mode · offline" : "Live";
   setUsage(me.usage.used, me.usage.limit);
   $("scope").textContent = me.scope;
@@ -42,13 +45,16 @@ async function showSignIn() {
   $("signin").hidden = false;
   $("main").hidden = true;
   const users = (await api("GET", "/api/demo-users")).data;
-  $("users").replaceChildren(...users.map((u) => el("button", { onclick: async () => { await api("POST", "/api/demo-signin", { userId: u.id }); boot(); } }, `${u.name} (${u.role})`)));
+  $("users").replaceChildren(...users.map((u) => el("button", { onclick: async () => { await api("POST", "/api/demo-signin", { userId: u.id }); boot(); } }, el("span", { class: "avatar", "aria-hidden": "true" }, initials(u.name)), `${u.name} (${u.role})`)));
 }
 $("signout").onclick = async () => { await api("POST", "/api/signout"); location.reload(); };
 
 // H8.4: the limit is visible before it's hit.
 function setUsage(used, limit) {
-  $("usage").textContent = `${used} of ${limit} questions today`;
+  const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  $("usage").replaceChildren(el("div", { class: "meter" },
+    el("div", { class: "row" }, el("span", {}, `${used} of ${limit} questions today`)),
+    el("div", { class: `bar${pct >= 80 ? " high" : ""}`, role: "meter", "aria-label": `${used} of ${limit} questions today`, "aria-valuemin": "0", "aria-valuemax": String(limit), "aria-valuenow": String(used) }, el("i", { style: `width:${pct}%` }))));
 }
 
 // ---------- asking ----------
@@ -66,12 +72,13 @@ $("stop").onclick = async () => {
 };
 
 async function ask(question) {
-  log.append(el("div", { class: "me" }, `You: ${question}`));
-  const card = el("div", { class: "card" });
-  const progress = el("div", { class: "muted small" }, "Starting…");
+  const progress = el("div", { class: "progress" }, "Starting…");
+  const head = el("div", { class: "run-h" }, el("div", { class: "q" }, el("div", { class: "me" }, `You: ${question}`), progress));
+  const card = el("div", { class: "run-b" });
   const steps = el("ul", { class: "steps" });
-  card.append(progress, steps);
-  log.append(card);
+  card.append(steps);
+  log.prepend(el("div", { class: "card run" }, head, card)); // newest exchange sits right under the composer
+  head.append($("stop"));
   currentRun = { runId: null, card, question };
   $("ask").disabled = true;
   $("stop").hidden = false;
@@ -107,9 +114,12 @@ async function ask(question) {
         if (ev.type === "run") { currentRun.runId = ev.runId; maxSteps = ev.maxSteps; }
         else if (ev.type === "progress") step = ev.step;
         else if (ev.type === "step") {
-          if (!stepEls[ev.id]) { stepEls[ev.id] = el("li"); steps.append(stepEls[ev.id]); }
+          if (!stepEls[ev.id]) {
+            stepEls[ev.id] = el("li", {}, el("span", { class: "dot", "aria-hidden": "true" }, icon("check", "ok"), icon("x", "no")), el("span", { class: "lbl" }));
+            steps.append(stepEls[ev.id]);
+          }
           stepEls[ev.id].className = ev.state;
-          stepEls[ev.id].textContent = ev.label;
+          stepEls[ev.id].querySelector(".lbl").textContent = ev.label;
         } else if (ev.type === "action") card.append(actionView(ev));
         else if (ev.type === "approval") card.append(approvalView(ev.preview));
         else if (ev.type === "answer") card.append(answerView(ev.envelope, ev.runId, question));
@@ -131,14 +141,14 @@ async function ask(question) {
 }
 
 function failureView(message, next, question) {
-  return el("div", { class: "callout warn" }, el("div", {}, message),
-    el("div", { class: "row chips" }, (next ?? []).map((n) => el("button", { type: "button", onclick: () => (/try again/i.test(n) ? ask(question) : $("q").focus()) }, n))));
+  return el("div", { class: "callout warn" }, icon("alert"), el("div", { class: "grow" }, el("div", {}, message),
+    el("div", { class: "row chips" }, (next ?? []).map((n) => el("button", { type: "button", onclick: () => (/try again/i.test(n) ? ask(question) : $("q").focus()) }, n)))));
 }
 
 // H6.3: what was already found or done is kept and labelled.
 function partialView(partial) {
   if (!partial || (!partial.actions.length && !partial.facts.length)) return null;
-  return el("div", { class: "small muted" },
+  return el("div", { class: "small muted", style: "margin-top:10px" },
     partial.actions.length ? el("div", {}, `Already done: ${partial.actions.join("; ")}.`) : null,
     partial.facts.length ? el("div", {}, "Figures looked up before it stopped (partial): ", partial.facts.map((f) => el("a", { class: "fact", href: f.url ?? "#", target: "_blank", title: f.label }, `${f.label}: ${f.display}`)).flatMap((a) => [a, " "])) : null);
 }
@@ -150,21 +160,23 @@ function answerView(env, runId, question) {
   box.append(el("div", { class: "row" },
     el("span", { class: "tag ai" }, env.aiLabel),
     el("span", { class: "tag" }, STATUS_WORDS[env.status] ?? env.status),
-    env.confidenceWords ? el("span", { class: "tag" }, env.confidenceWords) : null));
+    env.confidenceWords ? el("span", { class: `tag conf ${env.status}` }, env.confidenceWords) : null));
 
   if (env.missing.length) {
-    box.append(el("div", { class: "callout" },
+    box.append(el("div", { class: "callout" }, icon("alert"), el("div", { class: "grow" },
       el("strong", {}, "Missing, so there's no full answer: "),
-      env.missing.map((m) => el("div", {}, m.text, m.note ? el("div", { class: "small muted" }, m.note) : null))));
+      env.missing.map((m) => el("div", {}, m.text, m.note ? el("div", { class: "small muted" }, m.note) : null)))));
   }
   for (const c of env.conflicts) {
-    box.append(el("div", { class: "callout info" },
-      el("div", {}, `For ${c.where}, billing says ${c.billing.display} but the CRM says ${c.crm.display}. Which one should I use?`),
+    box.append(el("div", { class: "conflict railed", role: "group", "aria-label": "Billing and CRM disagree" },
+      el("div", { class: "conflict-h" }, icon("scale"), el("span", { class: "tag amber" }, "Sources disagree")),
+      el("div", { class: "q" }, `For ${c.where}, billing says ${c.billing.display} but the CRM says ${c.crm.display}. Which one should I use?`),
       el("div", { class: "small muted" }, `CRM export note: "${c.note}"`),
       c.chosen ? el("div", { class: "small" }, `You chose ${c.chosen === "crm" ? "the CRM" : "billing"} last time.`) : null,
-      el("div", { class: "row chips" },
-        el("button", { type: "button", onclick: () => choose("billing", question) }, "Use billing"),
-        el("button", { type: "button", onclick: () => choose("crm", question) }, "Use CRM"),
+      el("div", { class: "opts" },
+        el("div", { class: "seg" },
+          el("button", { type: "button", onclick: () => choose("billing", question) }, "Use billing"),
+          el("button", { type: "button", onclick: () => choose("crm", question) }, "Use CRM")),
         el("a", { href: c.billing.source.url, target: "_blank" }, "Open billing row"),
         el("a", { href: c.crm.source.url, target: "_blank" }, "Open CRM row"))));
   }
@@ -193,7 +205,7 @@ function answerView(env, runId, question) {
 
   // H7.3 guided retry, H7.2 feedback with a reason.
   const retry = el("input", { placeholder: "Try again with guidance, e.g. only North" });
-  box.append(el("div", { class: "row chips" },
+  box.append(el("div", { class: "row chips guides" },
     ["Shorter", "Explain what's missing", "Only billing figures"].map((g) => el("button", { type: "button", onclick: () => ask(`${question} (${g.toLowerCase()})`) }, g)),
     retry, el("button", { type: "button", onclick: () => retry.value.trim() && ask(`${question} (${retry.value.trim()})`) }, "Retry")));
   box.append(feedbackView(runId));
@@ -206,7 +218,7 @@ async function choose(source, question) {
 }
 
 function feedbackView(runId) {
-  const wrap = el("div", { class: "small" });
+  const wrap = el("div", { class: "small fb" });
   const open = el("button", { type: "button", class: "link", onclick: () => { open.remove(); wrap.append(form); } }, "Not right? Tell us why");
   const reasons = { wrong_facts: "Wrong facts", missing_info: "Missing information", wrong_tone: "Wrong tone", not_what_i_asked: "Not what I asked", other: "Something else" };
   let chosen = null;
@@ -225,16 +237,17 @@ function feedbackView(runId) {
 
 // ---------- reversible actions with undo (H5.1) ----------
 function actionView(ev) {
-  const box = el("div", { class: "callout info" });
+  const box = el("div", { class: "callout saved" });
   const render = (state) => {
-    box.replaceChildren();
+    const inner = el("span", { class: "grow" });
+    box.replaceChildren(icon(ev.kind === "report_saved" && state !== "undone" ? "file" : "undo"), inner);
     if (ev.kind === "report_saved") {
-      if (state === "undone") box.append(`Undone. "${ev.title}" is in Deleted reports. `, el("button", { type: "button", class: "link", onclick: async () => { await api("POST", `/api/reports/${ev.reportId}/restore`); render("done"); loadReports(); } }, "Restore"));
-      else box.append("Report saved: ", el("a", { href: `/report.html?id=${ev.reportId}`, target: "_blank" }, ev.title), ". ",
+      if (state === "undone") inner.append(`Undone. "${ev.title}" is in Deleted reports. `, el("button", { type: "button", class: "link", onclick: async () => { await api("POST", `/api/reports/${ev.reportId}/restore`); render("done"); loadReports(); } }, "Restore"));
+      else inner.append(el("span", { class: "lbl" }, "Report saved: "), el("a", { href: `/report.html?id=${ev.reportId}`, target: "_blank" }, ev.title), ". ",
         el("button", { type: "button", class: "link", onclick: async () => { await api("POST", `/api/reports/${ev.reportId}/trash`, { undo: true }); render("undone"); loadReports(); } }, "Undo"));
     } else if (ev.kind === "report_deleted") {
-      if (state === "undone") box.append(`Restored "${ev.title}".`);
-      else box.append(`Moved "${ev.title}" to Deleted reports. `, el("button", { type: "button", class: "link", onclick: async () => { await api("POST", `/api/reports/${ev.reportId}/restore`); render("undone"); loadReports(); } }, "Undo"));
+      if (state === "undone") inner.append(`Restored "${ev.title}".`);
+      else inner.append(`Moved "${ev.title}" to Deleted reports. `, el("button", { type: "button", class: "link", onclick: async () => { await api("POST", `/api/reports/${ev.reportId}/restore`); render("undone"); loadReports(); } }, "Undo"));
     }
   };
   render("done");
@@ -243,7 +256,7 @@ function actionView(ev) {
 
 // ---------- approval card (H4.2, H4.3, H4.5, H5.1) ----------
 function approvalView(initial) {
-  const box = el("div", { class: "card" });
+  const box = el("div", { class: "card approval railed" });
   let preview = initial;
   const proposalArgs = initial.proposal.args;
   const recipients = Object.fromEntries(initial.emails.map((e) => [e.to.contactId, e.to]));
@@ -252,14 +265,14 @@ function approvalView(initial) {
   const closing = el("select", {}, Object.entries(me.closings).map(([k, v]) => el("option", { value: k, selected: k === proposalArgs.closing }, v)));
   const note = el("textarea", { rows: 2, cols: 60, placeholder: "Optional note in your own words. Figures belong in the report." });
   const title = el("h3", {});
-  const emailBox = el("div", { class: "email" });
+  const emailBox = el("div", { class: "email-body" });
   const problems = el("div", {});
-  const consequence = el("p", { class: "small" });
-  const sendBtn = el("button", { type: "button" });
-  const cancelBtn = el("button", { type: "button" }, "Cancel");
-  const people = el("div", {}, Object.values(recipients).map((r) => el("label", { class: "row" },
+  const consequence = el("span", {});
+  const sendBtn = el("button", { type: "button", class: "primary" });
+  const cancelBtn = el("button", { type: "button", class: "ghost" }, "Cancel");
+  const people = el("div", { class: "items" }, el("div", { class: "items-h" }, "Recipients (untick to remove):"), Object.values(recipients).map((r) => el("label", { class: "itemrow" },
     el("input", { type: "checkbox", checked: true, onchange: (e) => { e.target.checked ? checked.add(r.contactId) : checked.delete(r.contactId); refresh(); } }),
-    `${r.name} <${r.email}>`, r.external ? el("span", { class: "tag ext" }, "outside the company") : null)));
+    el("span", { class: "who" }, el("b", {}, r.name), el("span", { class: "mono" }, `<${r.email}>`)), r.external ? el("span", { class: "tag ext" }, "outside the company") : null)));
   greeting.onchange = refresh;
   closing.onchange = refresh;
   let t;
@@ -297,29 +310,38 @@ function approvalView(initial) {
       sendBtn.disabled = false;
       return;
     }
+    box.className = "";
     box.replaceChildren(scheduledView(r.data));
   };
   cancelBtn.onclick = async () => {
     const r = await api("POST", `/api/proposals/${initial.proposal.id}/cancel`);
-    box.replaceChildren(el("div", { class: "callout info" }, r.ok ? "Cancelled. Nothing was sent." : r.data.message));
+    box.className = "";
+    box.replaceChildren(el("div", { class: "callout info" }, icon("info"), el("span", {}, r.ok ? "Cancelled. Nothing was sent." : r.data.message)));
   };
-  box.append(el("span", { class: "tag ai" }, "Drafted with AI from a template"), title,
-    el("div", { class: "small muted" }, "Recipients (untick to remove):"), people,
-    el("div", { class: "row" }, el("span", { class: "small" }, "Greeting"), greeting, el("span", { class: "small" }, "Closing"), closing),
-    el("div", {}, note), problems, emailBox, consequence, el("div", { class: "row" }, sendBtn, cancelBtn));
+  box.append(
+    el("div", { class: "card-h" }, el("span", { class: "tool-ic" }, icon("mail")),
+      el("div", { style: "flex:1;min-width:0" }, title,
+        el("div", { class: "row" }, el("span", { class: "tag ext" }, icon("out"), "External"), el("span", { class: "tag" }, icon("clock"), `${me.sendDelaySeconds} seconds to undo`), el("span", { class: "tag ai" }, "Drafted with AI from a template")))),
+    el("div", { class: "card-b" }, people,
+      el("div", { class: "choices" }, el("label", {}, "Greeting", greeting), el("label", {}, "Closing", closing)),
+      el("label", { class: "notefield" }, "Your note", note), problems,
+      el("div", { class: "email" }, el("div", { class: "email-h" }, icon("mail"), "Preview of the first email"), emailBox),
+      el("div", { class: "consequence" }, icon("clock"), consequence)),
+    el("div", { class: "card-f" }, sendBtn, cancelBtn));
   draw();
   return box;
 }
 
 function scheduledView(share) {
-  const box = el("div", { class: "callout info" });
+  const box = el("div", { class: "undobar", role: "status" });
   const undo = el("button", { type: "button", onclick: async () => {
     const r = await api("POST", `/api/shares/${share.id}/undo`);
     clearInterval(timer);
-    box.replaceChildren(r.ok ? "Undone. Nothing was sent." : r.data.message);
-  } }, "Undo");
+    box.className = "callout info";
+    box.replaceChildren(icon("undo"), el("span", {}, r.ok ? "Undone. Nothing was sent." : r.data.message));
+  } }, icon("undo"), "Undo");
   const text = el("span", {});
-  box.append(text, " ", undo);
+  box.append(icon("clock"), text, undo);
   const timer = setInterval(async () => {
     const left = Math.ceil((share.sendAt - Date.now()) / 1000);
     if (left > 0) { text.textContent = `Sending to ${share.recipients.join(", ")} in ${left} s.`; return; }
@@ -327,8 +349,8 @@ function scheduledView(share) {
     if (!r.ok || r.data.status === "scheduled") { text.textContent = "Sending…"; return; }
     clearInterval(timer);
     const s = r.data;
-    box.className = s.status === "sent" ? "callout info" : "callout warn";
-    box.replaceChildren(s.status === "sent" ? `Sent to ${s.recipients.join(", ")} (fake outbox: nothing really left this computer).` : `${s.message} Ask the copilot to prepare it again.`);
+    box.className = s.status === "sent" ? "callout success" : "callout warn";
+    box.replaceChildren(icon(s.status === "sent" ? "check" : "alert"), s.status === "sent" ? `Sent to ${s.recipients.join(", ")} (fake outbox: nothing really left this computer).` : `${s.message} Ask the copilot to prepare it again.`);
   }, 1000);
   text.textContent = `Sending to ${share.recipients.join(", ")} in ${me.sendDelaySeconds} s.`;
   return box;

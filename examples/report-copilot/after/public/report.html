@@ -1,15 +1,21 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>Report · Brightleaf</title><link rel="stylesheet" href="/style.css" /></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Report · Brightleaf</title><link rel="stylesheet" href="/style.css" /></head>
 <body>
-  <p><a href="/">← Sales copilot</a></p>
-  <h1 id="title">Report</h1>
-  <p><span class="tag ai">Prepared with AI</span> <span id="meta" class="small muted"></span></p>
-  <div id="state"></div>
-  <table id="table"></table>
-  <div id="lines"></div>
-  <div id="sources" class="sources"></div>
+  <header class="slimbar">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true">B<i></i></span><span><b>Brightleaf</b><span class="sub">Sales copilot</span></span></a>
+    <div class="end"><a class="linkbtn" href="/"><span data-icon="back"></span>Sales copilot</a></div>
+  </header>
+  <main class="sheet">
+    <h1 id="title">Report</h1>
+    <p class="meta-row"><span class="tag ai">Prepared with AI</span> <span id="meta" class="small muted"></span></p>
+    <div id="state" class="callout"></div>
+    <div class="card"><div class="tablewrap"><table id="table" class="nums"></table></div></div>
+    <div class="card"><div class="card-b" id="lines"></div></div>
+    <div id="sources" class="sources"></div>
+  </main>
   <script type="module">
+    import "/icons.js";
     const id = new URLSearchParams(location.search).get("id");
     const r = await fetch(`/api/reports/${encodeURIComponent(id)}`);
     const data = await r.json();

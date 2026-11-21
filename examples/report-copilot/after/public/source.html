@@ -1,12 +1,19 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>Source · Brightleaf</title><link rel="stylesheet" href="/style.css" /></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Source · Brightleaf</title><link rel="stylesheet" href="/style.css" /></head>
 <body>
-  <p><a href="/">← Sales copilot</a></p>
-  <h1 id="title">Source</h1>
-  <p id="note" class="small muted"></p>
-  <table id="table"></table>
+  <header class="slimbar">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true">B<i></i></span><span><b>Brightleaf</b><span class="sub">Sales copilot</span></span></a>
+    <div class="end"><a class="linkbtn" href="/"><span data-icon="back"></span>Sales copilot</a></div>
+  </header>
+  <main class="sheet">
+    <p class="section-label"><span data-icon="table"></span> Source</p>
+    <h1 id="title">Source</h1>
+    <p id="note" class="callout info"></p>
+    <div class="card" style="margin-top:16px"><div class="tablewrap" style="max-height:none"><table id="table"></table></div></div>
+  </main>
   <script type="module">
+    import "/icons.js";
     const params = new URLSearchParams(location.search);
     const row = Number(params.get("row"));
     const r = await fetch(`/api/sources/${encodeURIComponent(params.get("file"))}`);

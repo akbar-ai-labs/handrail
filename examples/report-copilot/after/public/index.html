@@ -7,44 +7,82 @@
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <header>
-    <h1>Sales copilot <span class="tag ai">AI</span> <span id="mode" class="tag"></span></h1>
-    <nav id="nav" hidden>
-      <span id="who"></span> ·
-      <span id="usage"></span> ·
-      <a href="/team.html">What the AI did</a> ·
-      <button id="signout" class="link">Sign out</button>
-    </nav>
-  </header>
+  <div class="app">
+    <aside class="sidebar" aria-label="Sales copilot">
+      <a class="brand" href="/">
+        <span class="mark" aria-hidden="true">B<i></i></span>
+        <span><b>Brightleaf</b><span class="sub">Sales copilot <span class="tag ai">AI</span></span></span>
+      </a>
 
-  <section id="signin" hidden>
-    <h2>Demo sign-in</h2>
-    <p class="muted">Pick a made-up user. There are no passwords; this sign-in is refused in production.</p>
-    <div id="users"></div>
-  </section>
+      <div id="nav" class="side-body" hidden>
+        <nav class="sections" aria-label="Sections">
+          <a href="/" aria-current="page"><span data-icon="ask"></span>Ask</a>
+          <a href="#reports-panel"><span data-icon="file"></span>Your reports</a>
+          <a href="/team.html"><span data-icon="activity"></span>What the AI did</a>
+          <a href="/team.html#outbox-h"><span data-icon="mail"></span>Fake outbox</a>
+          <a href="/team.html#feedback-h"><span data-icon="message"></span>Feedback</a>
+        </nav>
 
-  <main id="main" hidden>
-    <div id="paused" class="callout warn" hidden>The AI copilot is paused by a sales lead. Questions and actions won't run until it's resumed.</div>
-    <section class="intro">
-      <p id="scope"></p>
-      <p id="cant" class="muted"></p>
-      <p id="datause" class="muted small"></p>
-    </section>
+        <div class="side-foot">
+          <div class="panel usage-panel" aria-label="Usage today"><div id="usage"></div></div>
+          <div class="panel">
+            <div class="me-row"><div class="avatar" id="avatar" aria-hidden="true">?</div><div id="who"></div></div>
+            <button id="signout" class="sm"><span data-icon="signout"></span>Sign out</button>
+          </div>
+        </div>
+      </div>
+    </aside>
 
-    <details id="reports-panel">
-      <summary>Your reports</summary>
-      <div id="reports"></div>
-    </details>
+    <div class="content">
+      <header class="topbar">
+        <h1>Sales copilot <span class="tag ai">AI</span> <span id="mode" class="tag"></span></h1>
+        <div class="end"><a class="linkbtn" href="/team.html"><span data-icon="activity"></span>What the AI did</a></div>
+      </header>
 
-    <div id="log" aria-live="polite"></div>
+      <section id="signin" class="card" hidden>
+        <div class="card-b">
+          <h2>Demo sign-in</h2>
+          <p class="muted">Pick a made-up user. There are no passwords; this sign-in is refused in production.</p>
+          <div id="users"></div>
+        </div>
+      </section>
 
-    <form id="f">
-      <input id="q" autocomplete="off" placeholder="e.g. What was total revenue in Q3? Save it as a report and email it to the board." />
-      <button id="ask">Ask</button>
-      <button id="stop" type="button" hidden>Stop</button>
-    </form>
-    <p class="muted small">Answers are written by AI from the billing and CRM exports. Check the sources before you rely on them.</p>
-  </main>
+      <main id="main" hidden>
+        <div id="paused" class="callout warn" role="alert" hidden><span data-icon="power"></span>The AI copilot is paused by a sales lead. Questions and actions won't run until it's resumed.</div>
+        <div class="page">
+          <div class="cols">
+            <div class="maincol">
+              <div class="card">
+                <div class="composer">
+                  <form id="f">
+                    <input id="q" autocomplete="off" aria-label="Ask about sales" placeholder="e.g. What was total revenue in Q3? Save it as a report and email it to the board." />
+                    <button id="ask" class="primary">Ask</button>
+                    <button id="stop" type="button" class="sm" hidden><span data-icon="stop"></span>Stop</button>
+                  </form>
+                </div>
+                <p class="reassure"><span data-icon="info"></span><span>Answers are written by AI from the billing and CRM exports. Check the sources before you rely on them.</span></p>
+              </div>
+
+              <div id="log" aria-live="polite"></div>
+            </div>
+
+            <aside class="rail" aria-label="Reports and about">
+              <details id="reports-panel" class="card" open>
+                <summary><span data-icon="file"></span>Your reports</summary>
+                <div id="reports"></div>
+              </details>
+
+              <section class="intro card" aria-label="About this copilot">
+                <div class="item"><h3><span data-icon="check"></span>What it can do</h3><p id="scope"></p></div>
+                <div class="item"><h3><span data-icon="x"></span>What it can't do</h3><p id="cant" class="muted"></p></div>
+                <div class="item"><h3><span data-icon="lock"></span>Where your data goes</h3><p id="datause" class="muted small"></p></div>
+              </section>
+            </aside>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
 
   <script type="module" src="/app.js"></script>
 </body>

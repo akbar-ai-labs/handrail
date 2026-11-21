@@ -6,178 +6,500 @@
 <title>Acme Support · Staff console</title>
 <style>
   :root {
-    --ink: #1f2933; --muted: #52606d; --line: #e4e7eb; --bg: #f5f7fa; --card: #fff;
-    --brand: #2563eb; --brand-ink: #fff; --ok: #1f7a4d; --ok-bg: #e8f5ee; --warn: #8a5a00; --warn-bg: #fff6dd;
-    --bad: #a12b2b; --bad-bg: #fdecec; --ai: #5b3cc4; --ai-bg: #f1edfc; --radius: 10px;
+    --bg: #F4F2EE; --surface: #FFFFFF; --sunken: #ECE9E3; --line: #DEDAD2; --line-2: #CFCAC0;
+    --ink: #1A1916; --ink-2: #57534B; --ink-3: #6F6A61;
+    --rail: #E8A317; --amber: #8A5A00; --amber-tint: #FBF1DA;
+    --danger: #B42318; --danger-tint: #FDECEA; --success: #1E7A4C; --success-tint: #E7F4EC; --info: #2457A6; --info-tint: #E8EFFA;
+    --r-card: 10px; --r-input: 8px; --shadow: 0 1px 2px rgba(0,0,0,.04);
+    --font: "Segoe UI Variable", "Segoe UI", Inter, -apple-system, system-ui, sans-serif;
+    --mono: "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;
+    --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
-  header h1 { font-size: 16px; margin: 0; }
-  header .spacer { flex: 1; }
-  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
-  .pill.ai { background: var(--ai-bg); color: var(--ai); border-color: transparent; font-weight: 600; }
-  .pill.demo { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
-  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 6px 12px; }
-  button.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
-  button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
-  button.link { border: none; background: none; color: var(--brand); padding: 2px 4px; }
-  button:disabled { opacity: .5; cursor: not-allowed; }
-  .chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; }
-  .chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; max-width: 1180px; margin: 0 auto; padding: 20px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; }
-  .muted { color: var(--muted); }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  a { color: var(--ink); }
+  h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -.01em; }
+  h1 { font-size: 20px; line-height: 28px; }
+  h2 { font-size: 16px; line-height: 24px; }
+  h3 { font-size: 14px; line-height: 20px; }
+  p { margin: 0; }
+  .muted { color: var(--ink-2); }
   .small { font-size: 13px; }
-  #signin { max-width: 440px; margin: 80px auto; text-align: center; }
-  #thread { min-height: 200px; }
-  .q { margin: 18px 0 8px; display: flex; justify-content: flex-end; }
-  .q > div { background: var(--ink); color: #fff; padding: 8px 12px; border-radius: 12px 12px 2px 12px; max-width: 80%; white-space: pre-wrap; }
-  .steps { list-style: none; padding: 0; margin: 0; }
-  .steps li { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; font-size: 14px; }
-  .steps .ic { width: 16px; text-align: center; flex: none; }
-  .steps .running .ic::before { content: "●"; color: var(--brand); animation: pulse 1s infinite; }
-  .steps .done .ic::before { content: "✓"; color: var(--ok); }
-  .steps .needs_approval .ic::before { content: "⏸"; color: var(--warn); }
-  .steps .failed .ic::before { content: "✕"; color: var(--bad); }
-  .steps .stopped .ic::before { content: "■"; color: var(--muted); }
-  .steps .retried .ic::before { content: "↻"; color: var(--warn); }
-  .conflict .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
-  .conflict .side { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--card); color: var(--ink); }
-  .conflict .side.applied { border-color: var(--warn); }
-  .values { font-size: 13px; margin: 6px 0; }
-  .fbitem { border-top: 1px solid var(--line); padding: 8px 0; font-size: 13px; }
-  .steps .ms { color: var(--muted); font-size: 12px; margin-left: auto; }
-  @keyframes pulse { 50% { opacity: .3; } }
-  .runbar { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 6px; }
-  .answer .top { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
-  .conf-high { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
-  .conf-likely { background: var(--bg); color: var(--muted); }
-  .conf-unsure { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
-  .callout { border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; }
-  .callout.warn { background: var(--warn-bg); color: #5c3d00; }
-  .callout.bad { background: var(--bad-bg); color: var(--bad); }
-  .callout.ok { background: var(--ok-bg); color: var(--ok); }
-  .callout.info { background: var(--bg); color: var(--muted); }
-  .body ul { margin: 6px 0; padding-left: 20px; }
-  .body p { margin: 6px 0; }
-  .sources { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 13px; }
-  .sources a { text-decoration: none; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; background: var(--bg); }
-  .sources a:hover { border-color: var(--brand); }
-  .figures { margin: 8px 0; padding: 0; list-style: none; font-size: 14px; }
-  .figures li { display: flex; justify-content: space-between; gap: 12px; border-top: 1px dashed var(--line); padding: 4px 0; }
-  .figures a { color: var(--ink); }
-  .orders { margin: 8px 0; padding: 0; list-style: none; font-size: 14px; }
-  .orders li { border-top: 1px dashed var(--line); padding: 6px 0; }
-  .orders .cells { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-  .approval { border-left: 4px solid var(--warn); }
-  .approval.done { border-left-color: var(--ok); }
-  .approval.cancelled { border-left-color: var(--line); opacity: .8; }
-  .approval h3 { margin: 0 0 6px; font-size: 16px; }
-  .approval table { border-collapse: collapse; font-size: 14px; margin: 6px 0; }
-  .approval td { padding: 3px 14px 3px 0; vertical-align: top; }
-  .approval td:first-child { color: var(--muted); white-space: nowrap; }
-  .approval input[type=text], .approval textarea, #composer textarea, .fb textarea, .retry input { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
-  .approval textarea { min-height: 130px; }
-  .irrev { font-weight: 700; color: var(--bad); margin: 8px 0 0; }
-  label.check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin: 8px 0; }
-  #composer { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; }
-  #composer form { display: flex; gap: 8px; align-items: flex-end; }
-  #composer textarea { min-height: 44px; max-height: 140px; resize: vertical; }
-  aside h2 { font-size: 15px; margin: 0 0 8px; }
-  .activity { list-style: none; padding: 0; margin: 0; font-size: 13px; }
-  .activity li { border-top: 1px solid var(--line); padding: 8px 0; }
-  .activity .when { color: var(--muted); }
-  .fb, .retry { margin-top: 10px; }
+  .faint { color: var(--ink-3); font-size: 12px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
   .hidden { display: none !important; }
-  .sr { position: absolute; left: -9999px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+
+  /* ---------- controls ---------- */
+  button { font: 500 13px/20px var(--font); color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-input); padding: 5px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: var(--shadow); white-space: nowrap; }
+  button:hover:not(:disabled) { background: #FAF9F6; border-color: var(--ink-3); }
+  button:disabled { color: var(--ink-3); cursor: not-allowed; box-shadow: none; background: var(--sunken); border-color: var(--line); }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.primary:hover:not(:disabled) { background: #33312C; border-color: #33312C; }
+  button.primary:disabled { background: var(--sunken); color: var(--ink-3); border-color: var(--line); }
+  button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+  button.danger:hover:not(:disabled) { background: #9A1D13; border-color: #9A1D13; }
+  button.danger-outline { color: var(--danger); border-color: #E3B1AC; background: var(--surface); }
+  button.danger-outline:hover:not(:disabled) { background: var(--danger-tint); border-color: var(--danger); }
+  button.link, button.ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--ink-2); padding: 2px 6px; }
+  button.link:hover:not(:disabled), button.ghost:hover:not(:disabled) { background: var(--sunken); color: var(--ink); border-color: transparent; }
+  button.sm { font-size: 12px; padding: 2px 8px; line-height: 18px; }
+  :focus-visible { outline: none; box-shadow: var(--focus) !important; }
+  input[type=text], input:not([type]), textarea, select { font: 14px/20px var(--font); color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-input); padding: 7px 10px; }
+  input:disabled, textarea:disabled { background: var(--sunken); color: var(--ink-2); }
+  select { appearance: none; -webkit-appearance: none; padding-right: 30px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2357534B' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 8px center; }
+  input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--ink); margin: 2px 0 0; flex: none; }
+  label.field { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin: 12px 0 0; }
+  label.field input, label.field textarea { display: block; width: 100%; margin-top: 4px; font-weight: 400; }
+
+  /* ---------- pills, tags, chips ---------- */
+  .ai { display: inline-flex; align-items: center; font: 600 11px/16px var(--font); letter-spacing: .04em; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; font: 600 12px/18px var(--font); border-radius: 999px; padding: 1px 8px; border: 1px solid transparent; white-space: nowrap; background: var(--sunken); color: var(--ink-2); }
+  .pill svg.i { width: 13px; height: 13px; vertical-align: -2px; }
+  .pill.ai { border-radius: 4px; background: var(--surface); border-color: var(--line-2); color: var(--ink-2); font-size: 11px; letter-spacing: .04em; padding: 0 6px; }
+  .pill.amber, .pill.demo { background: var(--amber-tint); color: var(--amber); }
+  .pill.danger { background: var(--danger-tint); color: var(--danger); }
+  .pill.success { background: var(--success-tint); color: var(--success); }
+  .pill.info { background: var(--info-tint); color: var(--info); }
+  /* confidence words */
+  .conf-high { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .conf-likely { background: var(--surface); color: var(--ink); border: 1px solid var(--ink); }
+  .conf-unsure { background: var(--surface); color: var(--ink-2); border: 1px dashed var(--ink-3); }
+  button.chip { font-size: 12px; line-height: 18px; padding: 3px 10px; border-radius: 999px; box-shadow: none; white-space: normal; text-align: left; }
+  button.chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .sources { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 14px; font-size: 12px; }
+  .sources .lead { color: var(--ink-3); font-size: 12px; margin-right: 2px; }
+  .sources .more { display: contents; }
+  .sources .more.hidden { display: none !important; }
+  a.src { display: inline-flex; align-items: center; gap: 5px; font: 12px/18px var(--mono); color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; text-decoration: none; }
+  a.src:hover { border-color: var(--ink-3); color: var(--ink); background: #FAF9F6; }
+  a.src svg.i { width: 13px; height: 13px; color: var(--ink-3); }
+
+  /* ---------- sign in ---------- */
+  #signin { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+  .signin-card { width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); padding: 28px; }
+  .signin-card .brand { padding: 0; margin-bottom: 20px; }
+  .signin-card h2 { margin-bottom: 4px; }
+  #demoUsers { display: flex; flex-direction: column; gap: 8px; margin: 18px 0 14px; }
+  #demoUsers button { justify-content: center; padding: 9px 14px; font-size: 14px; }
+
+  /* ---------- shell ---------- */
+  .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100vh; }
+  .sidebar { background: var(--bg); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 16px 12px; gap: 16px; overflow-y: auto; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 0; }
+  .mark { position: relative; width: 28px; height: 28px; border-radius: 7px; background: var(--ink); color: #fff; font-weight: 700; font-size: 15px; line-height: 1; display: grid; place-items: center; padding-bottom: 3px; flex: none; }
+  .mark i { position: absolute; left: 8px; right: 8px; bottom: 5px; height: 2px; border-radius: 2px; background: var(--rail); }
+  .mark.lg { width: 36px; height: 36px; border-radius: 9px; font-size: 19px; }
+  .mark.lg i { left: 10px; right: 10px; bottom: 6px; }
+  .brand b { display: block; font-size: 14px; line-height: 18px; }
+  .brand .sub { color: var(--ink-3); font-size: 12px; line-height: 18px; display: flex; gap: 6px; align-items: center; }
+  nav { display: flex; flex-direction: column; gap: 2px; }
+  nav button { justify-content: flex-start; width: 100%; border: 0; background: transparent; box-shadow: none; color: var(--ink-2); padding: 6px 8px; font-weight: 500; font-size: 14px; border-radius: 7px; }
+  nav button:hover:not(:disabled) { background: var(--sunken); color: var(--ink); }
+  nav button.on { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--shadow); font-weight: 600; }
+  nav button .lbl { flex: 1; text-align: left; }
+  #pendingCount { font: 600 12px/18px var(--font); background: var(--amber-tint); color: var(--amber); border: 1px solid #EFD49A; border-radius: 999px; min-width: 22px; padding: 0 6px; text-align: center; }
+  #pendingCount:empty { display: none; }
+  .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px; box-shadow: var(--shadow); }
+  .me { display: flex; gap: 10px; align-items: center; }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--sunken); color: var(--ink-2); display: grid; place-items: center; font-weight: 600; font-size: 12px; flex: none; border: 1px solid var(--line); }
+  #who { font-size: 13px; line-height: 18px; min-width: 0; }
+  #who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #who span { color: var(--ink-3); font-size: 12px; }
+  .picker { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .picker label { font-size: 12px; color: var(--ink-3); }
+  .picker select { width: 100%; font-size: 13px; padding: 5px 28px 5px 8px; }
+  .picker .row { flex-wrap: nowrap; }
+  .picker .row button { flex: 1; justify-content: center; }
+  .meter .row { font-size: 12px; color: var(--ink-2); justify-content: space-between; flex-wrap: nowrap; }
+  .bar { height: 4px; background: var(--sunken); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+  .bar > i { display: block; height: 100%; background: var(--ink-2); border-radius: 999px; }
+  .bar.high > i { background: var(--rail); }
+  #adminCard #pauseBtn { width: 100%; justify-content: center; white-space: normal; }
+  #adminState { margin-top: 8px; font-size: 12px; line-height: 17px; color: var(--ink-3); }
+
+  main { overflow-y: auto; min-width: 0; position: relative; }
+  #pausedBanner { background: var(--danger); color: #fff; padding: 10px 32px; display: flex; gap: 10px; align-items: center; font-size: 13px; font-weight: 500; }
+  .topbar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: 10px 32px; display: flex; align-items: center; gap: 12px; min-height: 56px; }
+  .topbar h1 { font-size: 16px; line-height: 24px; }
+  .topbar .end { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .linkbtn { color: var(--ink-2); text-decoration: none; font-size: 13px; font-weight: 500; padding: 5px 8px; border-radius: var(--r-input); display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+  .linkbtn:hover { background: var(--sunken); color: var(--ink); }
+  .page { max-width: 880px; margin: 0 auto; padding: 24px 32px 64px; }
+  .page.wide { max-width: 1120px; }
+  .page-head { margin-bottom: 16px; }
+  .page-head p { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+
+  /* ---------- cards ---------- */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); margin: 0 0 16px; }
+  .card-h { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .card-b { padding: 16px; }
+  .card-f { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: #FBFAF8; border-radius: 0 0 var(--r-card) var(--r-card); flex-wrap: wrap; font-size: 13px; }
+  .railed { position: relative; overflow: hidden; }
+  .railed::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--rail); }
+  .railed.red::before { background: var(--danger); }
+  .callout { border-radius: var(--r-input); padding: 10px 12px; margin: 0 0 12px; font-size: 13px; }
+  .callout:last-child { margin-bottom: 0; }
+  .callout.warn { background: var(--amber-tint); color: #5E3E00; }
+  .callout.bad { background: var(--danger-tint); color: #7A1810; }
+  .callout.ok { background: var(--success-tint); color: #12502F; }
+  .callout.info { background: var(--sunken); color: var(--ink-2); }
+  .note { display: flex; gap: 10px; align-items: flex-start; }
+  .note > svg.i { margin-top: 2px; }
+  .callout.warn > svg.i { color: var(--amber); }
+  .callout.bad > svg.i { color: var(--danger); }
+  .callout.ok > svg.i { color: var(--success); }
+  .callout.info > svg.i { color: var(--ink-3); }
+  .card.callout { margin: 0 0 16px; border: 0; }
+
+  /* ---------- composer ---------- */
+  .composer { padding: 16px; }
+  #ask { display: flex; gap: 8px; align-items: flex-end; }
+  #msg { flex: 1; min-width: 0; font-size: 16px; line-height: 24px; padding: 10px 14px; min-height: 48px; max-height: 160px; resize: vertical; display: block; }
+  #ask button { padding: 11px 18px; font-size: 14px; }
+  .try { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .try .lead { font-size: 12px; color: var(--ink-3); margin-right: 2px; }
+  .reassure { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; padding: 10px 16px; border-top: 1px solid var(--line); background: #FBFAF8; border-radius: 0 0 var(--r-card) var(--r-card); }
+  #intro { padding: 16px; background: transparent; box-shadow: none; border-style: dashed; }
+  #intro .head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  #intro p { font-size: 13px; color: var(--ink-2); }
+  #intro p strong { color: var(--ink); }
+  #dataLine { margin-top: 6px !important; font-size: 12px !important; color: var(--ink-3) !important; }
+  #demoTips { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line-2); font-size: 12px; color: var(--ink-3); }
+  #demoTips p { font-size: 12px; color: var(--ink-3); }
+  #demoTips .row { margin-top: 8px; font-size: 12px; }
+  .failMsg { color: var(--ink-2); }
+
+  /* ---------- thread ---------- */
+  .q { margin: 24px 0 12px; display: flex; justify-content: flex-end; }
+  .q > div { background: var(--ink); color: #fff; padding: 9px 14px; border-radius: 12px 12px 3px 12px; max-width: 80%; white-space: pre-wrap; font-size: 14px; }
+  .thread-note { margin: 8px 0 12px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+
+  /* run timeline */
+  .run .card-h .small { font-weight: 600; color: var(--ink); }
+  .steps { list-style: none; margin: 0; padding: 8px 16px 10px; }
+  .steps li { display: grid; grid-template-columns: 20px 1fr auto; gap: 10px; align-items: start; position: relative; padding: 5px 0; font-size: 13px; }
+  .steps li::before { content: ""; position: absolute; left: 9.5px; top: 27px; bottom: -6px; width: 1px; background: var(--line); }
+  .steps li:last-child::before { display: none; }
+  .steps .ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line-2); position: relative; z-index: 1; color: var(--ink-2); }
+  .steps .ic svg.i { width: 12px; height: 12px; stroke-width: 2; }
+  .steps .done .ic { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .steps .failed .ic { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .steps .failed .lbl { color: var(--danger); }
+  .steps .needs_approval .ic { background: var(--amber-tint); border-color: var(--rail); color: var(--amber); }
+  .steps .needs_approval .lbl { color: #5E3E00; font-weight: 600; }
+  .steps .retried .ic { color: var(--amber); border-color: var(--rail); }
+  .steps .stopped .ic { color: var(--ink-3); }
+  .steps .running { font-weight: 600; }
+  .steps .ms { color: var(--ink-3); font: 12px/20px var(--mono); }
+  .spin { width: 10px; height: 10px; border: 2px solid var(--line-2); border-top-color: var(--ink); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+  .runbar { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-3); padding: 8px 16px; border-top: 1px solid var(--line); background: #FBFAF8; border-radius: 0 0 var(--r-card) var(--r-card); }
+  .runbar .elapsed { font-family: var(--mono); }
+
+  /* answer */
+  .answer .body { font-size: 14px; }
+  .answer .body p { margin: 0 0 8px; }
+  .answer .body p:last-child { margin-bottom: 0; }
+  .answer .body ul { margin: 6px 0 8px; padding-left: 20px; }
+  .figures, .orders { margin: 12px 0 4px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r-input); overflow: hidden; font-size: 13px; }
+  .figures li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; }
+  .figures li + li, .orders li + li { border-top: 1px solid var(--line); }
+  .figures a { font: 600 13px/20px var(--mono); color: var(--ink); white-space: nowrap; }
+  .orders li { padding: 10px 12px; }
+  .orders a { text-decoration: none; }
+  .orders a strong { font-family: var(--mono); font-size: 13px; }
+  .orders .cells { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 4px; color: var(--ink-2); }
+  .orders .cells strong { color: var(--ink); }
+  .listnote { font-size: 12px; color: var(--ink-3); margin: 4px 0 12px; }
+  .answer .callout { margin-top: 12px; }
+  .conflict { background: var(--surface) !important; color: var(--ink) !important; border: 1px solid #EFD49A; padding: 12px 14px 12px 18px !important; position: relative; overflow: hidden; }
+  .conflict::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--rail); }
+  .conflict .ch { display: flex; gap: 8px; align-items: flex-start; }
+  .conflict .ch svg.i { color: var(--amber); margin-top: 2px; }
+  .conflict .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+  .conflict .side { border: 1px solid var(--line); border-radius: var(--r-input); padding: 10px 12px; background: #FBFAF8; color: var(--ink-2); font-size: 13px; }
+  .conflict .side a { font: 600 12px/18px var(--mono); color: var(--ink); text-decoration: none; display: inline-block; margin-bottom: 4px; }
+  .conflict .side a:hover { text-decoration: underline; }
+  .conflict .side.applied { border-color: var(--rail); background: var(--amber-tint); color: #5E3E00; }
+  .conflict .side .small { margin-top: 6px; font-weight: 600; color: var(--amber); font-size: 12px; }
+  .conflict .row { font-size: 13px; font-weight: 600; }
+  .conflict .row button.chip { font-weight: 500; }
+  .fbrow { font-size: 13px; }
+  .fbrow .sep { width: 1px; height: 16px; background: var(--line-2); margin: 0 4px; }
+  .fb, .retry { padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+  .fb textarea, .retry input { width: 100%; margin-top: 8px; }
+  .fb .row, .retry .row { margin-top: 8px; }
+  .followups { margin-top: 12px; }
+
+  /* approval */
+  .approval { padding-left: 0; }
+  .approval.railed { padding-left: 4px; }
+  .approval .card-h { align-items: flex-start; flex-wrap: nowrap; padding: 14px 16px 12px; gap: 12px; }
+  .approval .title { font-size: 15px; font-weight: 600; line-height: 22px; margin-top: 6px; }
+  .tool-ic { width: 32px; height: 32px; border-radius: 8px; background: var(--amber-tint); color: var(--amber); display: grid; place-items: center; flex: none; }
+  .approval.done .tool-ic { background: var(--success-tint); color: var(--success); }
+  .approval.cancelled .tool-ic { background: var(--sunken); color: var(--ink-3); }
+  .approval.cancelled { opacity: .85; }
+  table.kv { border-collapse: collapse; font-size: 13px; margin: 0 0 12px; width: 100%; }
+  table.kv td { padding: 6px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+  table.kv tr:last-child td { border-bottom: 0; }
+  table.kv td:first-child { color: var(--ink-3); white-space: nowrap; width: 132px; padding-right: 12px; }
+  table.kv .amt { font: 600 18px/24px var(--font); color: var(--ink); margin-right: 6px; }
+  table.kv .amtnote { color: var(--ink-2); }
+  label.check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid #EFD49A; background: #FFFBF2; border-radius: var(--r-input); cursor: pointer; }
+  label.check .muted { color: var(--amber); }
+  .sendmeta { font-size: 13px; color: var(--ink-2); margin-bottom: 10px; }
+  .sendmeta strong { color: var(--ink); font-family: var(--mono); font-size: 12px; font-weight: 600; }
+  .values { font-size: 12px; color: var(--ink-3); margin: 0 0 10px; }
+  .values strong { color: var(--ink-2); font-family: var(--mono); }
+  .drafted { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 12px; color: var(--ink-3); }
+  .approval textarea.bodytxt { min-height: 150px; resize: vertical; }
+  .mailpreview { background: #FBFAF8; border: 1px solid var(--line); border-radius: var(--r-input); padding: 12px 14px; font-size: 13px; margin: 10px 0 12px; }
+  .mailpreview strong { display: block; margin-bottom: 6px; }
+  .mailpreview div { white-space: pre-wrap; color: var(--ink-2); }
+  .foot { padding: 12px 16px; border-top: 1px solid var(--line); background: #FBFAF8; border-radius: 0 0 var(--r-card) var(--r-card); }
+  .foot:empty { display: none; }
+  .foot .callout { margin-bottom: 10px; }
+  .foot .callout:last-child { margin-bottom: 0; }
+  .foot .row { margin: 0; }
+  .foot .expires { margin-left: auto; display: inline-flex; gap: 5px; align-items: center; color: var(--ink-3); font-size: 12px; }
+  .irrev { display: flex; gap: 8px; align-items: center; background: var(--danger-tint); color: var(--danger); font-weight: 600; font-size: 13px; padding: 8px 12px; border-radius: var(--r-input); border-left: 4px solid var(--danger); margin: 0 0 10px; }
+  .sendbar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-input); background: var(--amber-tint); color: #5E3E00; border: 1px solid #EFD49A; font-size: 13px; font-weight: 500; }
+  .sendbar svg.i { color: var(--amber); }
+  .sendbar .count { font: 700 13px/20px var(--mono); color: var(--amber); display: inline-block; min-width: 2ch; text-align: right; }
+  .sendbar .undo { margin-left: auto; }
+  .approval .err:empty { display: none; }
+  .approval > .callout { margin: 0 16px 12px; }
+
+  /* waiting list */
+  .waitrow { display: flex; width: 100%; justify-content: flex-start; gap: 12px; padding: 12px 16px; border: 0; border-radius: 0; box-shadow: none; text-align: left; white-space: normal; font-size: 13px; }
+  .waitrow + .waitrow { border-top: 1px solid var(--line); }
+  .waitrow .tool-ic { width: 28px; height: 28px; }
+  .waitrow .grow { flex: 1; min-width: 0; }
+  .waitrow .go { color: var(--ink-3); font-size: 12px; }
+  #secondCard .card-b > .card { box-shadow: none; }
+  #secondList .card:last-child { margin-bottom: 0; }
+
+  /* history table */
+  .tablewrap { overflow: auto; border-radius: var(--r-card); }
+  table.hist { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+  table.hist th { position: sticky; top: 0; z-index: 1; background: var(--sunken); color: var(--ink-2); font-weight: 600; font-size: 12px; text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.hist td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+  table.hist tr:last-child td { border-bottom: 0; }
+  table.hist tbody tr:hover td { background: #FBFAF8; }
+  table.hist td.when { font-family: var(--mono); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+  table.hist td.tgt { font-family: var(--mono); font-size: 12px; color: var(--ink-2); word-break: break-word; }
+  table.hist td.who { color: var(--ink-2); font-size: 12px; }
+  .kind { font: 600 12px/18px var(--font); border-radius: 999px; padding: 1px 8px; background: var(--sunken); color: var(--ink-2); white-space: nowrap; display: inline-block; }
+  .kind.k-done, .kind.k-sent { background: var(--success-tint); color: var(--success); }
+  .kind.k-failed, .kind.k-needs-check { background: var(--danger-tint); color: var(--danger); }
+  .kind.k-scheduled, .kind.k-first-approval, .kind.k-held { background: var(--amber-tint); color: var(--amber); }
+  .fbitem { padding: 12px 16px; font-size: 13px; }
+  .fbitem + .fbitem { border-top: 1px solid var(--line); }
+  .fbitem .muted { font-size: 12px; }
+  .empty-note { padding: 16px; color: var(--ink-2); font-size: 13px; }
+
+  /* ---------- responsive ---------- */
+  @media (max-width: 1180px) { .page { padding: 20px 24px 56px; } .topbar { padding: 10px 24px; } #pausedBanner { padding: 10px 24px; } }
+  @media (max-width: 880px) {
+    .app { display: block; height: auto; }
+    .sidebar { flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; gap: 8px; overflow: visible; }
+    nav { flex-direction: row; overflow-x: auto; width: 100%; order: 3; }
+    nav button { width: auto; }
+    .side-foot { margin: 0 0 0 auto; flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .side-foot .panel { padding: 8px; }
+    .usage-panel { display: none; }
+    .picker { flex-direction: row; margin-top: 0; }
+    .picker label { display: none; }
+    #adminState { display: none; }
+    main { overflow: visible; }
+    .topbar { position: sticky; }
+    .page { padding: 16px; }
+    .conflict .sides { grid-template-columns: 1fr; }
+    #ask { flex-wrap: wrap; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Acme Support · Staff console</h1>
-  <span class="pill ai">AI assistant</span>
-  <span id="modePill" class="pill demo hidden">Demo mode: offline mock AI</span>
-  <span class="spacer"></span>
-  <span id="usage" class="pill hidden"></span>
-  <span id="who" class="small muted"></span>
-  <button id="signout" class="hidden">Sign out</button>
-</header>
-
-<section id="signin" class="card hidden">
-  <h2>Sign in</h2>
-  <p class="muted">The assistant is for Acme support staff only.</p>
-  <div id="demoUsers" class="row" style="justify-content:center"></div>
-  <p class="small muted" id="signinNote"></p>
+<section id="signin" class="hidden">
+  <div class="signin-card">
+    <div class="brand"><div class="mark lg" aria-hidden="true">A<i></i></div><div><b>Acme Support</b><span class="sub">Staff console <span class="ai">AI assistant</span></span></div></div>
+    <h2>Sign in</h2>
+    <p class="muted small">The assistant is for Acme support staff only.</p>
+    <div id="demoUsers"></div>
+    <p class="faint" id="signinNote"></p>
+  </div>
 </section>
 
-<main id="app" class="hidden">
-  <section>
-    <div class="card callout warn hidden" id="pausedBanner" style="margin-top:0"></div>
-    <div class="card" id="intro">
-      <div class="row" style="margin-top:0"><span class="pill ai">AI assistant</span><strong>What I can do</strong></div>
-      <p style="margin:8px 0 4px">I answer questions from Acme's help docs, look up customers and orders, and prepare refunds and emails for you.
-        <strong>I can't send or refund anything until you approve it,</strong> and I only know what's in the help docs and order records, so I'll say when something isn't there.</p>
-      <p class="small muted" style="margin:4px 0" id="dataLine">
-        Uses Acme's help docs and order records. In live mode, your question and the records I look up are sent to Anthropic (Claude) to write the answer.
-        <span id="demoData" class="hidden">In demo mode, nothing leaves this computer.</span>
-        <!-- TODO(Acme): add data retention / training terms from your Anthropic agreement. Not stated here because we don't know them. -->
-      </p>
-      <div class="row">
-        <span class="small muted">Try:</span>
-        <button class="chip suggest">What is your refund policy for furniture?</button>
-        <button class="chip suggest">What's the total refund owed to priya@example.com?</button>
-        <button class="chip suggest">Refund Priya's standing desk and email her a confirmation</button>
-        <button class="chip suggest">Refund Priya's headphones</button>
-        <button class="chip suggest">Do you ship to Mars?</button>
+<div class="app hidden" id="app">
+  <aside class="sidebar" aria-label="Acme Support">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">A<i></i></div>
+      <div><b>Acme Support</b><span class="sub">Staff console <span class="pill ai">AI assistant</span></span></div>
+    </div>
+
+    <nav aria-label="Sections">
+      <button data-tab="ask" class="on" aria-current="page"><span data-icon="message"></span><span class="lbl">Ask</span></button>
+      <button data-tab="waiting"><span data-icon="approve"></span><span class="lbl">Waiting for approval</span><span id="pendingCount" aria-label="waiting"></span></button>
+      <button data-tab="history"><span data-icon="activity"></span><span class="lbl">What the AI did</span></button>
+      <button data-tab="feedback" id="navFeedback" class="hidden"><span data-icon="flag"></span><span class="lbl">Feedback</span></button>
+    </nav>
+
+    <div class="side-foot">
+      <div class="panel usage-panel hidden" id="usage" aria-label="Usage today"></div>
+      <div class="panel">
+        <div class="me"><div class="avatar" id="avatar" aria-hidden="true">?</div><div id="who"></div></div>
+        <div class="picker hidden" id="picker">
+          <label for="person">Demo person</label>
+          <select id="person"></select>
+          <div class="row"><button id="switchPerson" class="sm" type="button">Switch</button><button id="signout" class="sm ghost hidden" type="button">Sign out</button></div>
+        </div>
       </div>
-      <div class="small muted" id="demoTips" style="margin-bottom:0" hidden>
-        <p style="margin:8px 0 4px">Demo: add “slow” to a question to try Stop, or “fail”, “rate limit”, “timeout”, “plain” to see each failure.
-          Add “invent”, “stubborn”, “oddformat”, “rahul”, “launder”, “wrongorder”, “foreign”, “unknownslot”, “emailfirst” or “emailonly” to watch the model try to slip values past the records.</p>
-        <div class="row" style="margin-top:4px"><span>Back office:</span><button class="chip failNext" data-kind="refund">Make the next refund fail</button><button class="chip failNext" data-kind="email">Make the next email fail</button><span class="failMsg"></span></div>
+      <div class="hidden" id="adminCard">
+        <button id="pauseBtn" type="button"></button>
+        <p id="adminState"></p>
       </div>
-    </div>
-    <div id="thread" aria-live="polite"></div>
-    <div id="composer">
-      <form id="ask">
-        <label class="sr" for="msg">Ask the assistant</label>
-        <textarea id="msg" placeholder="Ask about a refund, an order, or the help docs…" rows="1"></textarea>
-        <button id="send" class="primary" type="submit">Ask</button>
-        <button id="stop" class="danger hidden" type="button">Stop</button>
-      </form>
-    </div>
-  </section>
-  <aside>
-    <div class="card hidden" id="secondCard">
-      <h2>Waiting for your second approval</h2>
-      <p class="small muted" style="margin-top:0" id="secondNote"></p>
-      <div id="secondList"></div>
-    </div>
-    <div class="card hidden" id="adminCard">
-      <h2>Assistant actions</h2>
-      <p class="small muted" style="margin-top:0" id="adminState"></p>
-      <button id="pauseBtn"></button>
-    </div>
-    <div class="card hidden" id="feedbackCard">
-      <h2>Feedback</h2>
-      <p class="small muted" style="margin-top:0">What staff said was wrong with the assistant's answers, newest first.</p>
-      <div id="feedbackList"><div class="muted small">Nothing yet.</div></div>
-    </div>
-    <div class="card">
-      <h2>What the AI did</h2>
-      <p class="small muted" style="margin-top:0">Every refund and email the assistant prepared, who approved it, and what happened.</p>
-      <ul class="activity" id="activity"><li class="muted">Nothing yet.</li></ul>
     </div>
   </aside>
-</main>
+
+  <main>
+    <div class="hidden" id="pausedBanner" role="alert"></div>
+    <div class="topbar">
+      <h1 id="topTitle">Ask</h1>
+      <span id="modePill" class="pill demo hidden">Demo mode: offline mock AI</span>
+      <div class="end"><a class="linkbtn" href="/docs/refund-policy" target="_blank" rel="noopener"><span data-icon="book"></span>Help docs ↗</a></div>
+    </div>
+
+    <section data-section="ask">
+      <div class="page">
+        <div class="card">
+          <div class="composer" id="composer">
+            <form id="ask">
+              <label class="sr" for="msg">Ask the assistant</label>
+              <textarea id="msg" placeholder="Ask about a refund, an order, or the help docs…" rows="1"></textarea>
+              <button id="send" class="primary" type="submit">Ask</button>
+              <button id="stop" class="danger hidden" type="button">Stop</button>
+            </form>
+            <div class="try">
+              <span class="lead">Try:</span>
+              <button class="chip suggest">What is your refund policy for furniture?</button>
+              <button class="chip suggest">What's the total refund owed to priya@example.com?</button>
+              <button class="chip suggest">Refund Priya's standing desk and email her a confirmation</button>
+              <button class="chip suggest">Refund Priya's headphones</button>
+              <button class="chip suggest">Do you ship to Mars?</button>
+            </div>
+          </div>
+          <div class="reassure"><span data-icon="lock"></span><span>I can't send or refund anything until you approve it.</span></div>
+        </div>
+
+        <div class="card" id="intro">
+          <div class="head"><span class="pill ai">AI assistant</span><strong>What I can do</strong></div>
+          <p>I answer questions from Acme's help docs, look up customers and orders, and prepare refunds and emails for you.
+            <strong>I can't send or refund anything until you approve it,</strong> and I only know what's in the help docs and order records, so I'll say when something isn't there.</p>
+          <p id="dataLine">
+            Uses Acme's help docs and order records. In live mode, your question and the records I look up are sent to Anthropic (Claude) to write the answer.
+            <span id="demoData" class="hidden">In demo mode, nothing leaves this computer.</span>
+            <!-- TODO(Acme): add data retention / training terms from your Anthropic agreement. Not stated here because we don't know them. -->
+          </p>
+          <div id="demoTips" hidden>
+            <p>Demo: add “slow” to a question to try Stop, or “fail”, “rate limit”, “timeout”, “plain” to see each failure.
+              Add “invent”, “stubborn”, “oddformat”, “rahul”, “launder”, “wrongorder”, “foreign”, “unknownslot”, “emailfirst” or “emailonly” to watch the model try to slip values past the records.</p>
+            <div class="row"><span>Back office:</span><button class="chip failNext" data-kind="refund">Make the next refund fail</button><button class="chip failNext" data-kind="email">Make the next email fail</button><span class="failMsg"></span></div>
+          </div>
+        </div>
+
+        <div id="thread" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section data-section="waiting" class="hidden">
+      <div class="page">
+        <div class="page-head"><h1>Waiting for approval</h1><p>Refunds and emails the assistant prepared. Nothing runs until a person approves it.</p></div>
+        <div class="card hidden" id="waitMine">
+          <div class="card-h"><h3>Waiting for you in the Ask thread</h3></div>
+          <div id="waitList"></div>
+        </div>
+        <div class="card hidden" id="secondCard">
+          <div class="card-h" style="flex-direction:column;align-items:flex-start;gap:2px"><h2>Waiting for your second approval</h2><p class="small muted" id="secondNote"></p></div>
+          <div class="card-b"><div id="secondList"></div></div>
+        </div>
+        <div class="card" id="waitEmpty"><div class="empty-note">Nothing is waiting for your approval.</div></div>
+      </div>
+    </section>
+
+    <section data-section="history" class="hidden">
+      <div class="page wide">
+        <div class="page-head"><h1>What the AI did</h1><p>Every refund and email the assistant prepared, who approved it, and what happened.</p></div>
+        <div class="card tablewrap">
+          <table class="hist">
+            <thead><tr><th>Time</th><th>What</th><th>Result</th><th>Customer / order</th><th>Who</th></tr></thead>
+            <tbody id="activity"><tr><td colspan="5" class="muted">Nothing yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section data-section="feedback" class="hidden">
+      <div class="page">
+        <div class="card hidden" id="feedbackCard">
+          <div class="card-h" style="flex-direction:column;align-items:flex-start;gap:2px"><h2>Feedback</h2><p class="small muted">What staff said was wrong with the assistant's answers, newest first.</p></div>
+          <div id="feedbackList"><div class="empty-note">Nothing yet.</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
 
 <script>
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+// ---------- icons: hand-written inline SVG, 24-unit grid, 1.5 stroke ----------
+const ICONS = {
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  approve: '<path d="M9 11l3 3 9-9"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  flag: '<path d="M4 22V4"/><path d="M4 4h12l-2 4 2 4H4"/>',
+  power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  money: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  out: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M16 13H8M16 17H8"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  pause: '<path d="M9 6v12M15 6v12"/>',
+  restart: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+};
+const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] ?? ""}</svg>`;
+document.querySelectorAll("[data-icon]").forEach((el) => (el.outerHTML = icon(el.dataset.icon)));
+
+// ---------- sections (layout only) ----------
+const TAB_TITLE = { ask: "Ask", waiting: "Waiting for approval", history: "What the AI did", feedback: "Feedback" };
+function showTab(t) {
+  document.querySelectorAll("nav [data-tab]").forEach((b) => { const on = b.dataset.tab === t; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  document.querySelectorAll("[data-section]").forEach((s) => s.classList.toggle("hidden", s.dataset.section !== t));
+  $("#topTitle").textContent = TAB_TITLE[t] || "";
+  $("main").scrollTop = 0;
+}
+document.querySelectorAll("nav [data-tab]").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 
 // Tiny, safe markdown: escape first, then **bold** and "- " lists.
 function md(text) {
@@ -206,7 +528,7 @@ let pollTimer = null;
 async function showSignIn() {
   $("#signin").classList.remove("hidden"); $("#app").classList.add("hidden"); $("#signout").classList.add("hidden"); $("#who").textContent = ""; $("#usage").classList.add("hidden");
   clearInterval(pollTimer); pollTimer = null; me = null;
-  $("#thread").innerHTML = ""; proposalCards.clear(); $("#secondList").innerHTML = "";
+  $("#thread").innerHTML = ""; proposalCards.clear(); $("#secondList").innerHTML = ""; updateWaiting();
   const cfg = await fetch("/auth/config").then((r) => r.json()).catch(() => ({ demoLogin: false, users: [] }));
   $("#demoUsers").innerHTML = cfg.users.map((u, i) => `<button class="${i === 0 ? "primary" : ""}" data-as="${esc(u.key)}">Sign in as ${esc(u.name)} (${esc(u.role)})</button>`).join("");
   $("#demoUsers").querySelectorAll("button").forEach((b) => b.onclick = async () => { await api("/auth/demo-login", { as: b.dataset.as }); boot(); });
@@ -219,31 +541,45 @@ async function boot() {
   if (!r.ok) return showSignIn();
   me = r.data;
   $("#signin").classList.add("hidden"); $("#app").classList.remove("hidden"); $("#signout").classList.remove("hidden");
-  $("#who").textContent = `${me.user.name} · ${me.user.role}`;
+  $("#who").innerHTML = `<b>${esc(me.user.name)}</b><span>${esc(me.user.role)}</span>`;
+  $("#avatar").textContent = me.user.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   const demo = me.mode === "demo";
   $("#modePill").classList.toggle("hidden", !demo); $("#demoData").classList.toggle("hidden", !demo); $("#demoTips").hidden = !demo;
   setUsage(me.usage);
   setActionsState(me.actions);
   $("#adminCard").classList.toggle("hidden", !me.user.lead);
+  $("#navFeedback").classList.toggle("hidden", !me.user.lead);
   $("#secondNote").textContent = `Refunds over ${me.secondApprovalOver} need two people. Check the request, then give the second approval or decline it.`;
+  loadPicker();
   // Requests still waiting from earlier (they're saved on the server, so a reload or restart doesn't lose them).
   const open = await api("/api/proposals");
   const fresh = (open.data.items || []).filter((p) => !proposalCards.has(p.id));
-  if (fresh.length) { $("#thread").append(h(`<div class="small muted" style="margin:8px 0">Your open requests from earlier</div>`)); fresh.forEach((p) => renderProposal(p)); }
+  if (fresh.length) { $("#thread").append(h(`<div class="thread-note">Your open requests from earlier</div>`)); fresh.forEach((p) => renderProposal(p)); }
   loadSecondApprovals();
   loadActivity();
   loadFeedback();
   clearInterval(pollTimer); pollTimer = setInterval(poll, 4000);
 }
-function setUsage(u) { if (!u) return; const el = $("#usage"); el.classList.remove("hidden"); el.textContent = `${u.used} of ${u.limit} questions today`; }
+// Demo person picker in the sidebar: the same demo sign-in as the sign-in page, then a fresh page.
+async function loadPicker() {
+  const cfg = await fetch("/auth/config").then((r) => r.json()).catch(() => ({ demoLogin: false, users: [] }));
+  $("#picker").classList.toggle("hidden", !cfg.demoLogin || !cfg.users.length);
+  $("#person").innerHTML = cfg.users.map((u) => `<option value="${esc(u.key)}" ${me && u.name === me.user.name ? "selected" : ""}>${esc(u.name)} · ${esc(u.role)}</option>`).join("");
+}
+$("#switchPerson").onclick = async () => { const r = await api("/auth/demo-login", { as: $("#person").value }); if (r.ok) location.reload(); };
+function setUsage(u) {
+  if (!u) return; const el = $("#usage"); el.classList.remove("hidden");
+  const pct = u.limit ? Math.min(100, Math.round((u.used / u.limit) * 100)) : 0;
+  el.innerHTML = `<div class="meter"><div class="row"><span>${esc(`${u.used} of ${u.limit} questions today`)}</span></div><div class="bar ${pct >= 80 ? "high" : ""}" role="meter" aria-label="Questions today" aria-valuemin="0" aria-valuemax="${esc(u.limit)}" aria-valuenow="${esc(u.used)}"><i style="width:${pct}%"></i></div></div>`;
+}
 function setActionsState(a) {
   if (!a) return;
   if (me) me.actions = a;
   $("#pausedBanner").classList.toggle("hidden", !a.paused);
-  $("#pausedBanner").textContent = a.paused ? `Refunds and emails from the assistant are paused${a.pausedBy ? ` by ${a.pausedBy}` : ""}. Nothing will be sent or refunded. You can still ask questions.` : "";
+  $("#pausedBanner").innerHTML = a.paused ? `${icon("power")}<span>${esc(`Refunds and emails from the assistant are paused${a.pausedBy ? ` by ${a.pausedBy}` : ""}. Nothing will be sent or refunded. You can still ask questions.`)}</span>` : "";
   $("#adminState").textContent = a.paused ? `Paused${a.pausedBy ? ` by ${a.pausedBy}` : ""}. The assistant can't prepare, approve or send refunds and emails. Scheduled emails were held.` : "On. Pausing stops every refund and email from the assistant straight away, for everyone, and holds emails waiting to send.";
-  $("#pauseBtn").textContent = a.paused ? "Resume refunds and emails" : "Pause all refunds and emails";
-  $("#pauseBtn").className = a.paused ? "primary" : "danger";
+  $("#pauseBtn").innerHTML = `${icon("power")}<span>${a.paused ? "Resume refunds and emails" : "Pause all refunds and emails"}</span>`;
+  $("#pauseBtn").className = a.paused ? "primary" : "danger-outline";
 }
 $("#pauseBtn").onclick = async () => {
   const r = await api("/api/admin/actions", { paused: !me.actions.paused });
@@ -282,6 +618,25 @@ async function loadSecondApprovals() {
   $("#secondCard").classList.toggle("hidden", !items.length);
   const list = $("#secondList");
   for (const p of items) if (!proposalCards.has(p.id)) renderProposal(p, list);
+  updateWaiting();
+}
+
+// ---------------- waiting count (display only) ----------------
+function needsMe(p) {
+  return (p.status === "pending" && p.userId === me?.user.id) ||
+    (p.status === "awaiting_second" && me?.user.lead && p.userId !== me.user.id && p.firstApproval?.userId !== me.user.id);
+}
+function updateWaiting() {
+  const waiting = [...proposalCards.entries()].filter(([, c]) => needsMe(c.p));
+  $("#pendingCount").textContent = waiting.length ? String(waiting.length) : "";
+  const inThread = waiting.filter(([, c]) => $("#thread").contains(c.el));
+  $("#waitMine").classList.toggle("hidden", !inThread.length);
+  $("#waitList").innerHTML = inThread.map(([id, c]) => `<button class="waitrow" data-jump="${esc(id)}"><span class="tool-ic">${icon(c.p.tool === "send_email" ? "mail" : "money")}</span><span class="grow"><strong>${esc(c.p.summary)}</strong><br><span class="faint">${c.p.tool === "issue_refund" && c.p.preview?.amountText ? esc(c.p.preview.amountText) + " · " : ""}Expires at ${esc(fmtTime(c.p.expiresAt))}</span></span><span class="go">Open ${icon("arrow")}</span></button>`).join("");
+  $("#waitList").querySelectorAll("[data-jump]").forEach((b) => (b.onclick = () => {
+    const c = proposalCards.get(b.dataset.jump); if (!c) return;
+    showTab("ask"); c.el.scrollIntoView({ block: "center" }); c.el.querySelector("input, textarea, button.approve")?.focus({ preventScroll: true });
+  }));
+  $("#waitEmpty").classList.toggle("hidden", waiting.length > 0 || !$("#secondCard").classList.contains("hidden"));
 }
 
 // ---------------- asking ----------------
@@ -307,7 +662,7 @@ async function stopRun() {
 async function ask(message, guidance, choices) {
   const thread = $("#thread");
   thread.append(h(`<div class="q"><div>${esc(message)}${guidance ? `<div class="small" style="opacity:.75">Guidance: ${esc(guidance)}</div>` : ""}</div></div>`));
-  const runCard = h(`<div class="card run"><div class="small muted" style="margin-bottom:4px">Working on it</div><ol class="steps"></ol><div class="runbar"><span class="elapsed">0 s</span><span class="eta"></span></div></div>`);
+  const runCard = h(`<div class="card run"><div class="card-h"><span class="small">Working on it</span><span class="pill ai">AI</span></div><ol class="steps"></ol><div class="runbar">${icon("clock")}<span class="elapsed">0 s</span><span class="eta"></span></div></div>`);
   thread.append(runCard);
   runCard.scrollIntoView({ block: "end", behavior: "smooth" });
   const stepsEl = $(".steps", runCard);
@@ -346,12 +701,12 @@ async function ask(message, guidance, choices) {
           else if (ev.type === "proposal") renderProposal(ev.proposal);
           else if (ev.type === "answer") { finished = true; renderAnswer(ctx, ev.envelope); }
           else if (ev.type === "error") { finished = true; renderError(ctx, ev); }
-          else if (ev.type === "stopped") { finished = true; $("#thread").append(h(`<div class="card callout info">${esc(ev.message)}</div>`)); }
+          else if (ev.type === "stopped") { finished = true; $("#thread").append(h(`<div class="card callout info note">${icon("stop")}<span>${esc(ev.message)}</span></div>`)); }
         }
       }
     }
   } catch (err) {
-    if (controller.signal.aborted) { $("#thread").append(h(`<div class="card callout info">Stopped. Nothing was changed.</div>`)); finished = true; }
+    if (controller.signal.aborted) { $("#thread").append(h(`<div class="card callout info note">${icon("stop")}<span>Stopped. Nothing was changed.</span></div>`)); finished = true; }
     else renderError(ctx, { kind: "network", message: "I lost the connection to the server. Nothing was changed.", next: ["Try again"] });
   } finally {
     clearInterval(tick);
@@ -365,10 +720,12 @@ async function ask(message, guidance, choices) {
   }
 }
 
+const STEP_ICON = { done: "check", failed: "x", needs_approval: "pause", stopped: "stop", retried: "restart" };
 function upsertStep(list, ev) {
   let li = list.querySelector(`[data-id="${ev.step.id}"]`);
   if (!li) { li = h(`<li data-id="${ev.step.id}"><span class="ic"></span><span class="lbl"></span><span class="ms"></span></li>`); list.append(li); }
   li.className = ev.step.state;
+  $(".ic", li).innerHTML = ev.step.state === "running" ? `<span class="spin" aria-hidden="true"></span>` : icon(STEP_ICON[ev.step.state] || "check");
   $(".lbl", li).textContent = ev.step.label + (ev.step.state === "needs_approval" ? " · waiting for you" : "") + (["failed", "retried"].includes(ev.step.state) && ev.step.detail ? ` · ${ev.step.detail}` : "");
   $(".ms", li).textContent = ev.step.ms != null ? `${(ev.step.ms / 1000).toFixed(1)} s` : "";
 }
@@ -380,47 +737,49 @@ const STATUS = { partial: "Partial answer", not_found: "Not in the docs", needs_
 // H2.4 Two clauses disagree: show both side by side and ask which to use. The choice goes to the server,
 // which recalculates the amounts; the model never picks.
 function conflictBlock(c) {
-  const side = (x) => `<div class="side ${c.applied === x.rule ? "applied" : ""}"><a href="${esc(x.source.url)}" target="_blank" rel="noopener"><strong>${esc(x.source.title)} · ${esc(x.source.locator)}</strong></a>
+  const side = (x) => `<div class="side ${c.applied === x.rule ? "applied" : ""}"><a href="${esc(x.source.url)}" target="_blank" rel="noopener">${esc(x.source.title)} · ${esc(x.source.locator)}</a>
     <div>${esc(x.says)}</div>${x.amountText ? `<div>Refund: <strong>${esc(x.amountText)}</strong></div>` : ""}${c.applied === x.rule ? `<div class="small">${c.chosenByStaff ? "Used, as you chose" : "Used now (the more specific rule)"}</div>` : ""}</div>`;
   const label = (x) => x.rule === "s1" ? "Use §1: full refund" : "Use §5: restocking fee";
-  return `<div class="callout warn conflict"><strong>The policy disagrees with itself:</strong> ${esc(c.about)}.
+  return `<div class="callout warn conflict"><div class="ch">${icon("alert")}<span><strong>The policy disagrees with itself:</strong> ${esc(c.about)}.</span></div>
     <div class="sides">${c.sides.map(side).join("")}</div>
-    <div class="row" style="margin-top:4px"><span>Which one should I use?</span>${c.sides.map((x) => `<button class="chip pick" data-rule="${esc(x.rule)}" aria-pressed="${c.applied === x.rule && c.chosenByStaff ? "true" : "false"}">${esc(label(x))}</button>`).join("")}</div></div>`;
+    <div class="row"><span>Which one should I use?</span>${c.sides.map((x) => `<button class="chip pick" data-rule="${esc(x.rule)}" aria-pressed="${c.applied === x.rule && c.chosenByStaff ? "true" : "false"}">${esc(label(x))}</button>`).join("")}</div></div>`;
 }
 
 function sourceChips(sources) {
   if (!sources?.length) return "";
-  const chip = (s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.quote || s.title)}">${esc(s.title)}${s.locator ? ` · ${esc(s.locator)}` : ""}</a>`;
+  const chip = (s) => `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.quote || s.title)}">${icon("file")}${esc(s.title)}${s.locator ? ` · ${esc(s.locator)}` : ""}</a>`;
   const first = sources.slice(0, 3).map(chip).join("");
   const rest = sources.slice(3);
-  return `<div class="sources"><span class="muted">Based on</span>${first}${rest.length ? `<span class="more hidden">${rest.map(chip).join("")}</span><button class="link showmore">+${rest.length} more</button>` : ""}</div>`;
+  return `<div class="sources"><span class="lead">Based on</span>${first}${rest.length ? `<span class="more hidden">${rest.map(chip).join("")}</span><button class="link sm showmore">+${rest.length} more</button>` : ""}</div>`;
 }
 
 function renderAnswer(ctx, env) {
   const [confText, confCls] = CONF[env.confidence] || CONF.unsure;
   const isNotFound = env.status === "not_found";
   const el = h(`<div class="card answer">
-    <div class="top"><span class="pill ai">AI answer</span>
+    <div class="card-h top"><span class="pill ai">AI answer</span>
       ${isNotFound ? "" : `<span class="pill ${confCls}">${confText}</span>`}
       ${env.fallback ? `<span class="pill">Couldn't check it</span>` : STATUS[env.status] ? `<span class="pill">${STATUS[env.status]}</span>` : ""}</div>
-    ${env.missing?.length ? `<div class="callout warn"><strong>Not on record yet:</strong> ${env.missing.map(esc).join("; ")}.</div>` : ""}
+    <div class="card-b">
+    ${env.missing?.length ? `<div class="callout warn note" style="margin-top:0">${icon("alert")}<span><strong>Not on record yet:</strong> ${env.missing.map(esc).join("; ")}.</span></div>` : ""}
     <div class="body">${md(env.answer)}</div>
     ${env.orders?.length ? `<ul class="orders">${env.orders.map((o) => `<li><div><a href="${esc(o.url || "#")}" target="_blank" rel="noopener"><strong>${esc(o.title)}</strong></a>${o.status ? ` · ${esc(o.status)}` : ""}</div>
       ${o.cells?.length ? `<div class="cells">${o.cells.map((c) => `<span title="${esc(c.label)}">${esc(c.short)}: <strong>${esc(c.text)}</strong>${c.note ? ` <span class="muted small">(${esc(c.note)})</span>` : ""}</span>`).join("")}</div>` : ""}
-      ${o.reason ? `<div class="small muted">${esc(o.reason)}</div>` : ""}</li>`).join("")}</ul><div class="small muted">Each order is listed straight from its record and the refund policy.</div>` : ""}
-    ${env.figures?.length ? `<ul class="figures">${env.figures.map((f) => `<li><span>${esc(f.label)}${f.note ? ` <span class="muted small">(${esc(f.note)})</span>` : ""}</span><a href="${esc(f.url || "#")}" target="_blank" rel="noopener">${esc(f.valueText)}</a></li>`).join("")}</ul><div class="small muted">Amounts come straight from the order records and the refund policy.</div>` : ""}
+      ${o.reason ? `<div class="small muted">${esc(o.reason)}</div>` : ""}</li>`).join("")}</ul><div class="listnote">Each order is listed straight from its record and the refund policy.</div>` : ""}
+    ${env.figures?.length ? `<ul class="figures">${env.figures.map((f) => `<li><span>${esc(f.label)}${f.note ? ` <span class="muted small">(${esc(f.note)})</span>` : ""}</span><a href="${esc(f.url || "#")}" target="_blank" rel="noopener">${esc(f.valueText)}</a></li>`).join("")}</ul><div class="listnote">Amounts come straight from the order records and the refund policy.</div>` : ""}
     ${env.conflicts?.map(conflictBlock).join("") || ""}
     ${env.notes?.map((n) => `<div class="callout info">${esc(n)}</div>`).join("") || ""}
     ${sourceChips(env.sources)}
-    ${env.followUps?.length ? `<div class="row">${env.followUps.map((f) => `<button class="chip follow">${esc(f)}</button>`).join("")}</div>` : ""}
-    <div class="row small"><span class="muted">Was this right?</span><button class="chip up">Yes</button><button class="chip down">No</button>
-      <span class="muted" style="margin-left:8px">Redo it:</span>
+    ${env.followUps?.length ? `<div class="row followups">${env.followUps.map((f) => `<button class="chip follow">${esc(f)}</button>`).join("")}</div>` : ""}
+    </div>
+    <div class="card-f fbrow"><span class="muted">Was this right?</span><button class="chip up">Yes</button><button class="chip down">No</button>
+      <span class="sep" aria-hidden="true"></span><span class="muted">Redo it:</span>
       <button class="chip redo">Shorter</button><button class="chip redo">More detail</button><button class="chip redo">Quote the policy</button><button class="chip redoCustom">Other…</button></div>
     <div class="fb hidden"><div class="small"><strong>What was wrong?</strong></div>
-      <div class="row" style="margin-top:4px">${["Wrong facts", "Missing information", "Wrong source", "Not what I asked"].map((r) => `<button class="chip reason" aria-pressed="false">${r}</button>`).join("")}</div>
-      <textarea rows="2" placeholder="Anything else? (optional)" style="margin-top:6px"></textarea>
+      <div class="row">${["Wrong facts", "Missing information", "Wrong source", "Not what I asked"].map((r) => `<button class="chip reason" aria-pressed="false">${r}</button>`).join("")}</div>
+      <textarea rows="2" placeholder="Anything else? (optional)"></textarea>
       <div class="row"><button class="primary sendfb">Send feedback</button><button class="link cancelfb">Cancel</button></div></div>
-    <form class="retry hidden"><input placeholder="How should I change it? e.g. “use the policy wording”"><div class="row"><button class="primary">Redo with this</button></div></form>
+    <form class="retry hidden"><input aria-label="How should I change it?" placeholder="How should I change it? e.g. “use the policy wording”"><div class="row"><button class="primary">Redo with this</button></div></form>
   </div>`);
   $("#thread").append(el);
   el.querySelector(".showmore")?.addEventListener("click", (e) => { el.querySelector(".more").classList.remove("hidden"); e.target.remove(); });
@@ -449,11 +808,12 @@ function renderAnswer(ctx, env) {
 }
 
 function renderError(ctx, ev) {
-  const el = h(`<div class="card">
-    <div class="callout bad" style="margin-top:0">${esc(ev.message)}</div>
+  const el = h(`<div class="card railed red">
+    <div class="card-b" style="padding-left:20px">
+    <div class="callout bad note" style="margin-top:0">${icon("alert")}<span>${esc(ev.message)}</span></div>
     ${ev.partial?.stepsDone?.length ? `<div class="small muted">Done before it stopped: ${ev.partial.stepsDone.map(esc).join(" · ")}${ev.partial.proposals ? ` · ${ev.partial.proposals} request(s) prepared above, still waiting for you` : ""}</div>` : ""}
     ${ev.partial?.sources?.length ? sourceChips(ev.partial.sources) : ""}
-    <div class="row">${(ev.next || []).map((n, i) => `<button class="${i === 0 ? "primary" : ""} nx">${esc(n)}</button>`).join("")}</div></div>`);
+    <div class="row" style="margin-top:12px">${(ev.next || []).map((n, i) => `<button class="${i === 0 ? "primary" : ""} nx">${esc(n)}</button>`).join("")}</div></div></div>`);
   $("#thread").append(el);
   el.querySelectorAll(".nx").forEach((b) => b.onclick = () => {
     const t = b.textContent;
@@ -472,72 +832,82 @@ function renderProposal(p, container = $("#thread")) {
   proposalCards.set(p.id, { p, el, draft: null });
   drawProposal(p.id);
   container.append(el);
+  updateWaiting();
 }
 
+const RISK_TONE = { money: "amber", external: "amber", irreversible: "danger" };
+const RISK_ICON = { money: "money", external: "out", irreversible: "alert" };
 function drawProposal(id, flash) {
   const c = proposalCards.get(id);
   const { p, el } = c;
   const mine = p.userId === me?.user.id;
   const blocked = Boolean(p.blocked); // computed by the server: an email confirming a refund that isn't done
   const paused = me?.actions?.paused;
-  el.className = `card approval ${p.status === "done" || p.status === "scheduled" ? "done" : ""} ${["cancelled", "undone", "expired"].includes(p.status) ? "cancelled" : ""}`;
+  const open = ["pending", "awaiting_second", "approved"].includes(p.status);
+  el.className = `card approval ${open ? "railed" : ""} ${p.status === "done" || p.status === "scheduled" ? "done" : ""} ${["cancelled", "undone", "expired"].includes(p.status) ? "cancelled" : ""}`;
   const riskLabel = { money: "Money", external: "Leaves Acme", irreversible: "Can't be undone" }[p.risk] || p.risk;
   let body = "";
   if (p.tool === "issue_refund") {
     const amountNote = p.preview.feeText ? `(${p.preview.totalText} paid, less the ${p.preview.feeText} restocking fee, §5)` : p.args?.feeRule === "s1" ? "(full order total: you chose §1 over the §5 restocking fee)" : "(full order total, from the record)";
-    body = `<table><tr><td>Customer</td><td>${esc(p.target)}</td></tr><tr><td>Amount</td><td><strong>${esc(p.preview.amountText)}</strong> ${esc(amountNote)}</td></tr><tr><td>Paid to</td><td>${esc(p.preview.paidTo)}</td></tr>
+    body = `<table class="kv"><tr><td>Customer</td><td>${esc(p.target)}</td></tr><tr><td>Amount</td><td><span class="amt">${esc(p.preview.amountText)}</span> <span class="amtnote">${esc(amountNote)}</span></td></tr><tr><td>Paid to</td><td>${esc(p.preview.paidTo)}</td></tr>
       ${!mine ? `<tr><td>Asked by</td><td>${esc(p.ownerName)}</td></tr>` : ""}
       ${p.firstApproval ? `<tr><td>First approval</td><td>${esc(p.firstApproval.name)}${p.firstApproval.inspectionConfirmed ? " · confirmed the pickup inspection passed" : ""}</td></tr>` : ""}</table>
-      <div class="callout warn">${esc(p.preview.policyNote)}</div>
-      ${p.conflict ? `<div class="callout info">Policy §1 promises a full refund (${esc(p.conflict.sides[0].amountText)}); §5 charges opened electronics a restocking fee (${esc(p.conflict.sides[1].amountText)}). This request uses ${p.conflict.applied === "s1" ? "§1" : "§5"}${p.conflict.chosenByStaff ? ", as you chose" : ""}. To use the other one, cancel it and pick it in the answer.</div>` : ""}
-      ${p.needsSecondApproval && p.status === "pending" ? `<div class="callout info">This is over ${esc(p.secondApprovalOver)}, so after you approve, a team lead has to give a second approval before it runs.</div>` : ""}
+      <div class="callout warn note">${icon("info")}<span>${esc(p.preview.policyNote)}</span></div>
+      ${p.conflict ? `<div class="callout warn conflict"><div class="ch">${icon("alert")}<span>Policy §1 promises a full refund (${esc(p.conflict.sides[0].amountText)}); §5 charges opened electronics a restocking fee (${esc(p.conflict.sides[1].amountText)}). This request uses ${p.conflict.applied === "s1" ? "§1" : "§5"}${p.conflict.chosenByStaff ? ", as you chose" : ""}. To use the other one, cancel it and pick it in the answer.</span></div></div>` : ""}
+      ${p.needsSecondApproval && p.status === "pending" ? `<div class="callout info note">${icon("users")}<span>This is over ${esc(p.secondApprovalOver)}, so after you approve, a team lead has to give a second approval before it runs.</span></div>` : ""}
       ${p.status === "pending" && p.requiresInspection ? `<label class="check"><input type="checkbox" class="insp"> <span>The pickup inspection has passed (policy §2). <span class="muted">Required before approving.</span></span></label>` : ""}`;
   } else if (p.tool === "send_email") {
     const editable = p.status === "pending" && mine && !p.held; // a held draft has nothing to edit until its refund is done
     // H7.4 Staff edits live in c.draft, so a redraw (the refund finishing, a poll) never wipes them.
     const subj = c.draft?.subject ?? p.preview.subject, text = c.draft?.body ?? p.preview.body;
     const edited = p.editedByStaff ? ` · edited by ${p.editedBy || "staff"}` : c.draft ? " · your edits aren't sent until you approve" : editable ? " · edit anything before sending" : "";
-    body = `<p class="small" style="margin:0 0 6px">This will be sent from <strong>${esc(p.preview.from)}</strong> to <strong>${esc(p.preview.to)}</strong>.
+    body = `<p class="sendmeta">This will be sent from <strong>${esc(p.preview.from)}</strong> to <strong>${esc(p.preview.to)}</strong>.
       ${p.delayedSendSeconds ? `You'll have ${p.delayedSendSeconds} seconds to undo after you send.` : ""}</p>
-      ${(p.flags || []).map((f) => `<div class="callout warn">${esc(f)}</div>`).join("")}
-      ${p.values?.length && !p.editedByStaff ? `<div class="values muted">Values filled in from the records: ${p.values.map((v) => `${esc(v.label)}: <strong>${esc(v.text)}</strong>`).join(" · ")}</div>` : ""}
-      <div class="small muted">Drafted with AI${p.templateLabel ? ` from the “${esc(p.templateLabel)}” template: every fact in it comes from the records` : ""}${esc(edited)}</div>
-      ${editable ? `<input type="text" class="subj" aria-label="Subject" value="${esc(subj)}" style="margin:4px 0">
-      <textarea class="bodytxt" aria-label="Email body">${esc(text)}</textarea>`
-      : `<div class="callout info"><strong>${esc(p.preview.subject)}</strong><div style="white-space:pre-wrap">${esc(p.preview.body)}</div></div>`}
-      ${blocked ? `<div class="callout info">${esc(p.blocked)}</div>` : ""}`;
+      ${(p.flags || []).map((f) => `<div class="callout warn note">${icon("alert")}<span>${esc(f)}</span></div>`).join("")}
+      ${p.values?.length && !p.editedByStaff ? `<div class="values">Values filled in from the records: ${p.values.map((v) => `${esc(v.label)}: <strong>${esc(v.text)}</strong>`).join(" · ")}</div>` : ""}
+      <div class="drafted"><span class="ai">Drafted with AI</span><span>${p.templateLabel ? `From the “${esc(p.templateLabel)}” template: every fact in it comes from the records` : ""}${esc(edited)}</span></div>
+      ${editable ? `<label class="field">Subject<input type="text" class="subj" aria-label="Subject" value="${esc(subj)}"></label>
+      <label class="field">Email body<textarea class="bodytxt" aria-label="Email body">${esc(text)}</textarea></label>`
+      : `<div class="mailpreview"><strong>${esc(p.preview.subject)}</strong><div>${esc(p.preview.body)}</div></div>`}
+      ${blocked ? `<div class="callout info note">${icon("clock")}<span>${esc(p.blocked)}</span></div>` : ""}`;
   }
   let footer = "";
-  const lastFailure = p.lastFailure && ["pending", "needs_check", "cancelled"].includes(p.status) ? `<div class="callout bad">${esc(p.lastFailure.message)}</div>` : "";
+  const lastFailure = p.lastFailure && ["pending", "needs_check", "cancelled"].includes(p.status) ? `<div class="callout bad note">${icon("alert")}<span>${esc(p.lastFailure.message)}</span></div>` : "";
+  const irrev = p.irreversible ? `<p class="irrev">${icon("alert")}This can't be undone.</p>` : "";
+  const expires = `<span class="expires">${icon("clock")}Expires at ${fmtTime(p.expiresAt)}</span>`;
   if (p.status === "pending" && mine) {
     const verb = p.tool === "issue_refund" ? (p.needsSecondApproval ? `Approve ${p.preview.amountText} refund` : `Refund ${p.preview.amountText}`) : p.tool === "send_email" ? `Send to ${p.preview.to.split("@")[0]}` : "Approve";
-    footer = `${lastFailure}${p.irreversible ? `<p class="irrev">This can't be undone.</p>` : ""}
-      ${paused ? `<div class="callout info">Refunds and emails are paused. You can approve this once a team lead resumes them.</div>` : ""}
+    footer = `${lastFailure}${irrev}
+      ${paused ? `<div class="callout info note">${icon("power")}<span>Refunds and emails are paused. You can approve this once a team lead resumes them.</span></div>` : ""}
       <div class="row"><button class="primary approve" ${p.requiresInspection || blocked || paused ? "disabled" : ""}>${esc(verb)}</button><button class="reject">Cancel request</button>
-      <span class="small muted">Expires at ${fmtTime(p.expiresAt)}</span></div>`;
+      ${expires}</div>`;
   } else if (p.status === "awaiting_second" && !mine && me?.user.lead && p.firstApproval?.userId !== me.user.id) {
-    footer = `${p.irreversible ? `<p class="irrev">This can't be undone.</p>` : ""}
-      ${paused ? `<div class="callout info">Refunds and emails are paused. Resume them first.</div>` : ""}
+    footer = `${irrev}
+      ${paused ? `<div class="callout info note">${icon("power")}<span>Refunds and emails are paused. Resume them first.</span></div>` : ""}
       <div class="row"><button class="primary approve" ${paused ? "disabled" : ""}>Give second approval · Refund ${esc(p.preview.amountText)}</button><button class="reject">Decline</button>
-      <span class="small muted">Expires at ${fmtTime(p.expiresAt)}</span></div>`;
+      ${expires}</div>`;
   } else if (p.status === "awaiting_second") {
-    footer = `<div class="callout info">You approved it. Waiting for a team lead's second approval (refunds over ${esc(p.secondApprovalOver)} need two people). Nothing has been refunded yet.</div>
-      ${mine ? `<div class="row"><button class="reject">Cancel request</button></div>` : ""}`;
+    footer = `<div class="callout info note">${icon("users")}<span>You approved it. Waiting for a team lead's second approval (refunds over ${esc(p.secondApprovalOver)} need two people). Nothing has been refunded yet.</span></div>
+      ${mine ? `<div class="row" style="margin-top:10px"><button class="reject">Cancel request</button></div>` : ""}`;
   } else if (p.status === "scheduled") {
-    footer = `<div class="callout ok">Sending in <span class="count"></span> s. <button class="link undo">Undo</button></div>`;
+    footer = `<div class="sendbar" role="status">${icon("clock")}<span>Sending in <span class="count"></span> s.</span><button class="undo">${icon("undo")}Undo</button></div>`;
   } else if (p.status === "approved" && p.approvalId && mine) {
-    footer = `<div class="callout info">Approved, but it hasn't run yet. Run it now; if nobody does, it reopens at ${fmtTime(p.approvalExpiresAt)} for a fresh approval. Nothing has been sent or refunded.</div>
-      <div class="row"><button class="primary runnow">Run it now</button><button class="reject">Cancel request</button></div>`;
+    footer = `<div class="callout info note">${icon("info")}<span>Approved, but it hasn't run yet. Run it now; if nobody does, it reopens at ${fmtTime(p.approvalExpiresAt)} for a fresh approval. Nothing has been sent or refunded.</span></div>
+      <div class="row" style="margin-top:10px"><button class="primary runnow">Run it now</button><button class="reject">Cancel request</button></div>`;
   } else {
     const by = p.approvedBy ? `Approved by ${p.approvedBy}.` : "";
     const msgs = { done: p.tool === "issue_refund" ? `Refunded ${p.preview.amountText} for order ${p.preview.orderId}. ${by}` : `Sent to ${p.preview.to}. ${by}`,
       cancelled: `Cancelled${p.cancelledBy ? ` by ${p.cancelledBy}` : ""}. Nothing was sent or refunded.`, undone: "Cancelled. The email wasn't sent.", expired: "This request expired. Nothing was sent or refunded.",
       approved: "Approved. Running it now…", running: "Sending the refund to the payments system…", needs_check: "", pending: `Waiting for ${p.ownerName || "the requester"} to approve it.` };
-    footer = `${lastFailure}${msgs[p.status] ? `<div class="callout ${p.status === "done" ? "ok" : "info"}">${esc(msgs[p.status])}</div>` : ""}`;
+    footer = `${lastFailure}${msgs[p.status] ? `<div class="callout ${p.status === "done" ? "ok" : "info"} note">${icon(p.status === "done" ? "check" : "info")}<span>${esc(msgs[p.status])}</span></div>` : ""}`;
   }
   const head = p.status === "done" ? "Done" : ["cancelled", "undone", "expired"].includes(p.status) ? "Not run" : "Needs approval";
-  el.innerHTML = `<div class="row" style="margin-top:0"><span class="pill">${head} · ${esc(riskLabel)}</span><span class="pill ai">Prepared by AI</span></div>
-    <h3 style="margin-top:8px">${esc(p.summary)}</h3>${body}${sourceChips(p.sources)}${footer}<div class="err"></div>${flash ? `<div class="callout bad">${esc(flash)}</div>` : ""}`;
+  const headTone = head === "Done" ? "success" : head === "Not run" ? "" : "amber";
+  const riskPills = `<span class="pill ${RISK_TONE[p.risk] || ""}">${RISK_ICON[p.risk] ? icon(RISK_ICON[p.risk]) : ""}${esc(riskLabel)}</span>${p.irreversible && p.risk !== "irreversible" ? `<span class="pill danger">${icon("alert")}Can't be undone</span>` : ""}`;
+  el.innerHTML = `<div class="card-h"><span class="tool-ic">${icon(p.tool === "send_email" ? "mail" : "money")}</span><div style="flex:1;min-width:0">
+      <div class="row"><span class="pill ${headTone}">${head}</span>${riskPills}<span class="pill ai">Prepared by AI</span></div>
+      <h3 class="title">${esc(p.summary)}</h3></div></div>
+    <div class="card-b">${body}${sourceChips(p.sources)}</div>${footer.trim() ? `<div class="foot">${footer}</div>` : ""}<div class="err"></div>${flash ? `<div class="callout bad note">${icon("alert")}<span>${esc(flash)}</span></div>` : ""}`;
   const keepDraft = () => { c.draft = { subject: $(".subj", el).value, body: $(".bodytxt", el).value }; };
   el.querySelector(".subj")?.addEventListener("input", keepDraft);
   el.querySelector(".bodytxt")?.addEventListener("input", keepDraft);
@@ -550,6 +920,7 @@ function drawProposal(id, flash) {
     drawProposal(id, r.ok ? null : r.data.message); refreshDependents(id); loadActivity();
   });
   if (p.status === "scheduled") startCountdown(id);
+  updateWaiting();
 }
 
 // Emails that confirm a refund: the server says whether they can go yet, so ask it again after a refund changes.
@@ -610,9 +981,9 @@ async function loadFeedback() {
   const r = await api("/api/feedback"); if (!r.ok) return;
   $("#feedbackCard").classList.remove("hidden");
   const items = (r.data.items || []).filter((f) => f.rating === "down").slice(0, 10);
-  $("#feedbackList").innerHTML = items.length ? items.map((f) => `<div class="fbitem"><div class="muted">${fmtTime(f.at)} · ${esc(f.userName || "staff")} · run ${esc(f.runId)}</div>
+  $("#feedbackList").innerHTML = items.length ? items.map((f) => `<div class="fbitem"><div class="muted"><span class="mono">${fmtTime(f.at)}</span> · ${esc(f.userName || "staff")} · <span class="mono">run ${esc(f.runId)}</span></div>
     <div><strong>${esc(f.reasons.join(", ") || "No reason picked")}</strong>${f.note ? `: ${esc(f.note)}` : ""}</div>
-    <div class="muted">Asked: ${esc(f.question.slice(0, 140))}</div></div>`).join("") : `<div class="muted small">No “not right” feedback yet.</div>`;
+    <div class="muted">Asked: ${esc(f.question.slice(0, 140))}</div></div>`).join("") : `<div class="empty-note">No “not right” feedback yet.</div>`;
 }
 
 // ---------------- activity ----------------
@@ -620,10 +991,10 @@ async function loadActivity() {
   const r = await api("/api/activity");
   if (!r.ok) return;
   const list = $("#activity");
-  if (!r.data.items.length) { list.innerHTML = `<li class="muted">Nothing yet.</li>`; return; }
-  list.innerHTML = r.data.items.map((a) => `<li><div class="when">${fmtTime(a.at)} · ${esc(a.kind)}</div>
-    <div><strong>${esc(a.result)}</strong></div>${a.target ? `<div class="muted">${esc(a.target)}</div>` : ""}
-    ${a.everyone ? "" : `<div class="muted">AI assistant for ${esc(a.onBehalfOf)}${a.aiDrafted ? " · drafted with AI" : ""}${a.editedBy ? ` · edited by ${esc(a.editedBy)}` : ""}${a.approvedBy ? ` · approved by ${esc(a.approvedBy)}` : ""}${a.inspectionConfirmed ? " · inspection confirmed" : ""}</div>`}</li>`).join("");
+  if (!r.data.items.length) { list.innerHTML = `<tr><td colspan="5" class="muted">Nothing yet.</td></tr>`; return; }
+  list.innerHTML = r.data.items.map((a) => `<tr><td class="when">${fmtTime(a.at)}</td><td><span class="kind k-${esc(String(a.kind).toLowerCase().replace(/[^a-z]+/g, "-"))}">${esc(a.kind)}</span></td>
+    <td><strong>${esc(a.result)}</strong></td><td class="tgt">${a.target ? esc(a.target) : ""}</td>
+    <td class="who">${a.everyone ? "" : `AI assistant for ${esc(a.onBehalfOf)}${a.aiDrafted ? " · drafted with AI" : ""}${a.editedBy ? ` · edited by ${esc(a.editedBy)}` : ""}${a.approvedBy ? ` · approved by ${esc(a.approvedBy)}` : ""}${a.inspectionConfirmed ? " · inspection confirmed" : ""}`}</td></tr>`).join("");
 }
 
 boot();

@@ -93,17 +93,41 @@ export function searchDocs(query, limit = 4) {
   return { results: scored.slice(0, limit).map((x) => x.c) };
 }
 
+// Shared look for the pages that sources open (help docs and staff records): the console's "Signal & Ledger" tokens.
+export const STAFF_PAGE_CSS = `:root{--bg:#F4F2EE;--surface:#FFFFFF;--sunken:#ECE9E3;--line:#DEDAD2;--ink:#1A1916;--ink-2:#57534B;--ink-3:#6F6A61;--rail:#E8A317;--amber:#8A5A00;--amber-tint:#FBF1DA;--font:"Segoe UI Variable","Segoe UI",Inter,-apple-system,system-ui,sans-serif;--mono:"Cascadia Code","JetBrains Mono",ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 var(--font);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+.top{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+.top div.in{max-width:760px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-2)}
+.mark{position:relative;width:28px;height:28px;border-radius:7px;background:var(--ink);color:#fff;font-weight:700;font-size:15px;line-height:1;display:grid;place-items:center;padding-bottom:3px;flex:none}
+.mark i{position:absolute;left:8px;right:8px;bottom:5px;height:2px;border-radius:2px;background:var(--rail)}
+.top b{color:var(--ink);font-size:14px}.top .kind{margin-left:auto;font:12px/18px var(--mono);color:var(--ink-3)}
+.wrap{max-width:760px;margin:0 auto;padding:28px 24px 64px}
+.eyebrow{font:600 12px/16px var(--font);letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);margin:0 0 4px}
+h1{font-size:22px;line-height:30px;font-weight:600;letter-spacing:-.01em;margin:0 0 16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 1px 2px rgba(0,0,0,.04);overflow:hidden}
+ol.clauses{list-style:none;margin:0;padding:0}
+ol.clauses li{position:relative;display:grid;grid-template-columns:44px 1fr;gap:8px;padding:14px 18px;border-top:1px solid var(--line);scroll-margin-top:80px;font-size:15px}
+ol.clauses li:first-child{border-top:0}
+.anchor{font:600 12px/24px var(--mono);color:var(--ink-3);text-decoration:none}.anchor:hover{color:var(--ink)}
+ol.clauses li:target{background:var(--amber-tint);color:#5E3E00}
+ol.clauses li:target::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--rail)}
+ol.clauses li:target .anchor{color:var(--amber)}
+ol.clauses li:target::after{content:"Cited clause";grid-column:2;justify-self:start;font:600 12px/18px var(--font);color:var(--amber);background:var(--surface);border:1px solid #EFD49A;border-radius:999px;padding:0 8px;margin-top:2px}
+.note{color:var(--ink-3);font-size:12px;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:14px}td{padding:10px 18px;border-top:1px solid var(--line);vertical-align:top}tr:first-child td{border-top:0}
+td:first-child{color:var(--ink-3);width:160px;white-space:nowrap}td.v{font-family:var(--mono);font-size:13px}
+a{color:var(--ink)}a:focus-visible{outline:none;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--ink);border-radius:4px}`;
+export const staffPageTop = (kind) => `<div class="top"><div class="in"><div class="mark" aria-hidden="true">A<i></i></div><b>Acme Support</b><span>${kind}</span></div></div>`;
+
 export function renderDocHtml(slug) {
   const doc = DOCS.find((d) => d.slug === slug);
   if (!doc) return null;
   const esc = (s) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
   const items = doc.clauses
-    .map((c) => `<li id="s${c.number}" value="${c.number}"><a class="anchor" href="#s${c.number}">§${c.number}</a> ${esc(c.text)}</li>`)
+    .map((c) => `<li id="s${c.number}" value="${c.number}"><a class="anchor" href="#s${c.number}">§${c.number}</a><span>${esc(c.text)}</span></li>`)
     .join("\n");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(doc.title)}</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{font:16px/1.6 system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;color:#1f2933}
-li{padding:8px 10px;margin:6px 0;border-radius:6px}li:target{background:#fff4c2;outline:2px solid #e8b400}
-.anchor{color:#52606d;font-size:13px;margin-right:6px;text-decoration:none}.note{color:#52606d;font-size:14px}</style></head>
-<body><p class="note">Acme help docs</p><h1>${esc(doc.title)}</h1><ol>${items}</ol></body></html>`;
+<style>${STAFF_PAGE_CSS}</style></head>
+<body>${staffPageTop("Help docs")}<main class="wrap"><p class="eyebrow">Acme help docs</p><h1>${esc(doc.title)}</h1><div class="card"><ol class="clauses">${items}</ol></div></main></body></html>`;
 }

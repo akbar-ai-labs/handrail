@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runAssistant, USE_MOCK, BUDGET } from "./agent.js";
-import { renderDocHtml } from "./knowledge.js";
+import { renderDocHtml, STAFF_PAGE_CSS, staffPageTop } from "./knowledge.js";
 import {
   approveProposal, rejectProposal, executeApproved, undoScheduled, readActivity, getProposal, canView,
   publicProposal, ActionError, orderById, customerById, ordersOf, rupees, listOpenProposals, listSecondApprovals,
@@ -233,12 +233,12 @@ app.get("/records/orders/:id", async (req, res) => {
   const { order: o, customer: c } = found;
   const esc = (s) => String(s ?? "—").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
   res.type("html").send(`<!doctype html><meta charset="utf-8"><title>Order ${esc(o.id)}</title>
-<style>body{font:16px/1.6 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;color:#1f2933}td{padding:6px 14px 6px 0}td:first-child{color:#52606d}</style>
-<p style="color:#52606d">Order record</p><h1>Order ${esc(o.id)}</h1><table>
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>${STAFF_PAGE_CSS}</style>
+${staffPageTop("Order record")}<main class="wrap"><p class="eyebrow">Order record</p><h1>Order ${esc(o.id)}</h1><div class="card"><table>
 <tr><td>Customer</td><td>${esc(c.name)} &lt;${esc(c.email)}&gt;</td></tr><tr><td>Item</td><td>${esc(o.item)}</td></tr>
 <tr><td>Category</td><td>${esc(o.category)}${o.opened === undefined ? "" : o.opened ? " · opened" : " · unopened"}</td></tr>
-<tr><td>Total</td><td>${esc(rupees(o.total))}</td></tr><tr><td>Status</td><td>${esc(o.status)}</td></tr>
-<tr><td>Delivered on</td><td>${esc(o.deliveredOn)}</td></tr></table>`);
+<tr><td>Total</td><td class="v">${esc(rupees(o.total))}</td></tr><tr><td>Status</td><td>${esc(o.status)}</td></tr>
+<tr><td>Delivered on</td><td class="v">${esc(o.deliveredOn)}</td></tr></table></div></main>`);
 });
 
 app.get("/records/customers/:id", async (req, res) => {
@@ -248,9 +248,9 @@ app.get("/records/customers/:id", async (req, res) => {
   const orders = await ordersOf(c);
   const esc = (s) => String(s ?? "—").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
   res.type("html").send(`<!doctype html><meta charset="utf-8"><title>Customer ${esc(c.name)}</title>
-<style>body{font:16px/1.6 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;color:#1f2933}td{padding:6px 14px 6px 0}td:first-child{color:#52606d}</style>
-<p style="color:#52606d">Customer record</p><h1>${esc(c.name)}</h1><table>
-<tr><td>Email</td><td>${esc(c.email)}</td></tr><tr><td>Orders</td><td>${orders.map((o) => `<a href="/records/orders/${encodeURIComponent(o.id)}">${esc(o.id)}</a>`).join(", ")}</td></tr></table>`);
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>${STAFF_PAGE_CSS}</style>
+${staffPageTop("Customer record")}<main class="wrap"><p class="eyebrow">Customer record</p><h1>${esc(c.name)}</h1><div class="card"><table>
+<tr><td>Email</td><td class="v">${esc(c.email)}</td></tr><tr><td>Orders</td><td class="v">${orders.map((o) => `<a href="/records/orders/${encodeURIComponent(o.id)}">${esc(o.id)}</a>`).join(", ")}</td></tr></table></div></main>`);
 });
 
 app.use(express.static(fileURLToPath(new URL("./public/", import.meta.url))));

@@ -1,26 +1,67 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>What the AI did · Brightleaf</title><link rel="stylesheet" href="/style.css" /></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>What the AI did · Brightleaf</title><link rel="stylesheet" href="/style.css" /></head>
 <body>
-  <p><a href="/">← Sales copilot</a></p>
-  <h1>What the AI did</h1>
-  <div id="pause" class="row"></div>
-  <h2>Activity</h2>
-  <p class="small muted">Every action the copilot took or proposed, who it was for, and what allowed it. This list is append-only.</p>
-  <table id="activity"><tr><th>When</th><th>Who</th><th>On behalf of</th><th>Action</th><th>Risk</th><th>Target</th><th>Allowed by</th><th>Result</th></tr></table>
-  <h2>Fake outbox</h2>
-  <p class="small muted">Emails "sent" by the demo land here. Nothing really leaves this computer.</p>
-  <div id="outbox"></div>
-  <h2>Feedback on answers</h2>
-  <div id="feedback"></div>
+  <div class="app">
+    <aside class="sidebar" aria-label="Sales copilot">
+      <a class="brand" href="/">
+        <span class="mark" aria-hidden="true">B<i></i></span>
+        <span><b>Brightleaf</b><span class="sub">Sales copilot <span class="tag ai">AI</span></span></span>
+      </a>
+      <div class="side-body">
+        <nav class="sections" aria-label="Sections">
+          <a href="/"><span data-icon="ask"></span>Ask</a>
+          <a href="/#reports-panel"><span data-icon="file"></span>Your reports</a>
+          <a href="/team.html" aria-current="page"><span data-icon="activity"></span>What the AI did</a>
+          <a href="#outbox-h"><span data-icon="mail"></span>Fake outbox</a>
+          <a href="#feedback-h"><span data-icon="message"></span>Feedback</a>
+        </nav>
+        <div class="side-foot"><div id="pause" class="row"></div></div>
+      </div>
+    </aside>
+
+    <div class="content">
+      <header class="topbar">
+        <h1>What the AI did</h1>
+        <div class="end"><a class="linkbtn" href="/"><span data-icon="back"></span>Sales copilot</a></div>
+      </header>
+      <div class="page">
+        <section class="card" aria-labelledby="activity-h">
+          <div class="card-h"><span data-icon="activity"></span><h2 id="activity-h">Activity</h2><p class="small muted" style="flex-basis:100%">Every action the copilot took or proposed, who it was for, and what allowed it. This list is append-only.</p></div>
+          <div class="tablewrap"><table id="activity"><tr><th>When</th><th>Who</th><th>On behalf of</th><th>Action</th><th>Risk</th><th>Target</th><th>Allowed by</th><th>Result</th></tr></table></div>
+        </section>
+
+        <section class="card" aria-labelledby="outbox-h">
+          <div class="card-h"><span data-icon="mail"></span><h2 id="outbox-h">Fake outbox</h2><p class="small muted" style="flex-basis:100%">Emails "sent" by the demo land here. Nothing really leaves this computer.</p></div>
+          <div id="outbox"></div>
+        </section>
+
+        <section class="card" aria-labelledby="feedback-h">
+          <div class="card-h"><span data-icon="message"></span><h2 id="feedback-h">Feedback on answers</h2></div>
+          <div id="feedback"></div>
+        </section>
+      </div>
+    </div>
+  </div>
   <script type="module">
+    import "/icons.js";
     const $ = (x) => document.getElementById(x);
-    const td = (v) => { const c = document.createElement("td"); c.textContent = v ?? ""; return c; };
+    const RISK_TONE = { external: "ext", irreversible: "danger", money: "danger" };
+    const tone = (r) => (/^sent|^done|^restored|^renamed/.test(r) ? "success" : /refused|not sent|fail/.test(r) ? "danger" : /scheduled|waiting/.test(r) ? "amber" : "");
+    const td = (v, i) => {
+      const c = document.createElement("td");
+      if (i === 4 || i === 7) { const s = document.createElement("span"); s.className = `tag ${i === 4 ? RISK_TONE[v] ?? "" : tone(v ?? "")}`; s.textContent = v ?? ""; c.append(s); }
+      else c.textContent = v ?? "";
+      if (i === 0) c.className = "mono nw";
+      if (i === 3) c.className = "mono";
+      return c;
+    };
     const me = await (await fetch("/api/me")).json();
     if (me.error) { document.body.textContent = "Sign in on the copilot page first."; }
     else {
       if (me.user.role === "lead") {
         const b = document.createElement("button");
+        b.className = "danger-outline";
         const draw = (p) => { b.textContent = p ? "Resume the AI copilot" : "Pause the AI copilot (stops runs and holds unsent emails)"; };
         let paused = me.paused; draw(paused);
         b.onclick = async () => { paused = !paused; await fetch("/api/admin/pause", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ paused }) }); draw(paused); };
@@ -28,11 +69,12 @@
       }
       for (const a of await (await fetch("/api/activity")).json()) {
         const tr = document.createElement("tr");
-        [new Date(a.time).toLocaleString(), a.actor, a.onBehalfOf, a.action, a.risk, a.target, a.allowedBy ?? "—", a.result].forEach((v) => tr.append(td(v)));
+        [new Date(a.time).toLocaleString(), a.actor, a.onBehalfOf, a.action, a.risk, a.target, a.allowedBy ?? "—", a.result].forEach((v, i) => tr.append(td(v, i)));
         $("activity").append(tr);
       }
       for (const m of await (await fetch("/api/outbox")).json()) {
         const d = document.createElement("details");
+        d.className = "obx";
         const s = document.createElement("summary");
         s.textContent = `${new Date(m.sentAt).toLocaleString()} · to ${m.to.name} <${m.to.email}> · ${m.subject}`;
         d.append(s);
