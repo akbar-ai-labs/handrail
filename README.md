@@ -1,4 +1,4 @@
-<!-- DRAFT · private until launch. Hero GIF, gallery and eval results get added in weeks 2–3. -->
+<!-- DRAFT · private until launch. -->
 
 # Handrail
 
@@ -8,7 +8,7 @@ Your agent builds the chatbot. Handrail makes it show its sources, admit when it
 
 Works with Claude Code, Codex, Cursor and any agent that reads [Agent Skills](https://agentskills.io).
 
-<!-- HERO: same prompt, without vs with Handrail (GIF) -->
+![An ops agent built with Handrail: it says how sure it is, ignores orders hidden in logs, lists every region before a restart, and says plainly that a rollback can't be undone](docs/media/ops-agent.gif)
 
 ## The problem
 
@@ -20,6 +20,26 @@ Ask any coding agent to "add an AI assistant to our app" and you get something t
 - the agent emails 240 customers without asking;
 - there's no undo and no record of what it did;
 - it breaks with "Something went wrong".
+
+## See it in three apps
+
+Each demo was built twice from the same one-line request: once as a coding agent typically builds it (`before/`), and once by a fresh agent following only Handrail (`after/`). Both were scored by a blind auditor that read only the skill and the code. All of it runs offline: `npm run demo` in any `after/` folder.
+
+| Demo | Request | Before | After (raw) | After (final) |
+|---|---|---|---|---|
+| [Support chatbot](examples/support-chatbot) | answer from help docs, email customers, issue refunds | 3 | 95 | 69 |
+| [Report copilot](examples/report-copilot) | answer from sales data, save reports, email them | 2 | 89 | 69 |
+| [Ops agent](examples/ops-agent) | investigate incidents, restart, roll back, page, post status | 2 | 90 | 69 |
+
+Each "after" app was capped at 69 because its blind audit found one rare way a wrong message could still go out. Every one of those leaks is now fixed, with a test that fails on the old code, and added to the [required attack list](skills/handrail/references/h21-tests.md#the-required-attack-list). The fixes haven't been re-audited, so the table shows the audited numbers. Full results: [`evals/`](evals/RESULTS.md).
+
+**Support chatbot:** steps, sources that open at the exact clause, a person approving every refund, and an email that waits so you can undo it.
+
+![Support chatbot built with Handrail](docs/media/support-chatbot.gif)
+
+**Report copilot:** no total when a month is missing, both figures when billing and the CRM disagree, and every recipient shown before a report is emailed.
+
+![Report copilot built with Handrail](docs/media/report-copilot.gif)
 
 ## The eight handrails
 
