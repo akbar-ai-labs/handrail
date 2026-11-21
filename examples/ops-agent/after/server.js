@@ -185,6 +185,7 @@ export function createApp({ env = process.env, model } = {}) {
 
   // ---------- incidents (people own these; the agent only reads them) ----------
   app.post("/api/incidents", auth, (req, res) => {
+    if (req.user.role === "viewer") return res.status(403).json({ error: { code: "not_allowed", message: "Viewers can't open incidents." } });
     const a = store.alert(req.body?.alertId);
     if (!a) return res.status(400).json({ error: { code: "invalid", message: "Pick an alert to open the incident from." } });
     const impact = IMPACTS[req.body?.impact] ? req.body.impact : "slow";
@@ -242,7 +243,10 @@ export function createApp({ env = process.env, model } = {}) {
   app.get("/api/status-page", (req, res) => res.json({ company: "Copperline Parcel (demo)", posts: store.s.statusPage.slice().reverse() }));
 
   // ---------- demo controls: move fake alerts through their states ----------
+  // Alert states decide which public sentences are "true", so a viewer can't move them (same rule as
+  // incident states). Reset is commander-only and keeps the activity history: it logs itself instead.
   app.post("/api/demo/alerts/:id/state", auth, (req, res) => {
+    if (req.user.role === "viewer") return res.status(403).json({ error: { code: "not_allowed", message: "Viewers can't change alerts." } });
     const a = store.alert(req.params.id);
     const state = req.body?.state;
     if (!a || !["firing", "resolved", "flapping"].includes(state)) return res.status(400).json({ error: { code: "invalid", message: "Pick an alert and a state." } });
@@ -253,7 +257,9 @@ export function createApp({ env = process.env, model } = {}) {
     res.json({ alert: a });
   });
   app.post("/api/demo/reset", auth, (req, res) => {
+    if (req.user.role !== "commander") return res.status(403).json({ error: { code: "not_allowed", message: "Only an incident commander can reset the demo data." } });
     store.reset();
+    store.log({ type: "demo.reset", actor: req.user.id, result: "demo records back to the seed; history kept" });
     res.json({ ok: true });
   });
 

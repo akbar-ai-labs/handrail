@@ -31,9 +31,10 @@ export function openStore(dataDir) {
       if (!fs.existsSync(activityFile)) return [];
       return fs.readFileSync(activityFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     },
+    // Demo reset: records go back to the seed. The activity log is append-only, so it is kept;
+    // the caller logs the reset itself (server.js, POST /api/demo/reset).
     reset() {
       state = seedState();
-      fs.rmSync(activityFile, { force: true });
       store.save();
     },
     // Lookups by exact id only. Nothing here does partial or fuzzy matching.

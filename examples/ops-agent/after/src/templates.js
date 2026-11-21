@@ -16,6 +16,21 @@ const isOpen = (c) => ["investigating", "identified", "monitoring"].includes(c.i
 const component = (c) => PUBLIC_COMPONENTS[c.incident.serviceId];
 const region = (c) => PUBLIC_REGIONS[c.incident.region] ?? c.incident.region;
 
+// A fix counts for an incident only when it actually succeeded on the incident's own service AND region.
+// Linking an action to the incident isn't enough: a restart of another service, or a bulk action where
+// the incident's own region failed (and only other regions ran), doesn't make "We've applied a fix" true.
+// Undone, failed, held or still-pending actions don't count (their status isn't executed/partial).
+export function fixesFor(store, incident) {
+  return store.s.proposals.filter((p) => {
+    if (p.incidentId !== incident.id || !["executed", "partial"].includes(p.status) || p.risk === "external") return false;
+    return (p.result?.results ?? []).some((r) => {
+      if (!r.ok) return false;
+      const item = (p.items ?? []).find((i) => i.id === r.id);
+      return item && item.serviceId === incident.serviceId && item.region === incident.region;
+    });
+  });
+}
+
 // Facts the sentences may use: this incident, its own alerts, and fixes that ran for it. Nothing else.
 export function contextFor(store, incidentId) {
   const incident = store.incident(incidentId);
@@ -23,9 +38,7 @@ export function contextFor(store, incidentId) {
   return {
     incident,
     alerts: incident.alertIds.map((id) => store.alert(id)).filter(Boolean),
-    fixes: store.s.proposals.filter(
-      (p) => p.incidentId === incident.id && ["executed", "partial"].includes(p.status) && p.risk !== "external",
-    ),
+    fixes: fixesFor(store, incident),
   };
 }
 
@@ -57,7 +70,7 @@ const SENTENCES = {
       c.incident.state !== "monitoring"
         ? `the incident is ${c.incident.state}, not monitoring`
         : c.fixes.length === 0
-          ? "no fix has run for this incident"
+          ? `no fix has run for this incident (nothing has succeeded on ${c.incident.serviceId} in ${c.incident.region})`
           : null,
     render: (c) => `We've applied a fix for ${component(c)} in ${region(c)} and are watching the results.`,
   },
@@ -146,15 +159,23 @@ export function renderTemplate(store, templateId, incidentId) {
 
 // Remember every sentence the AI drafted, so a copy of it can be recognised later
 // (kept in a staff edit, or pasted in from an older or cancelled draft).
+// A template line can hold more than one sentence ("This incident is resolved. Checkout has been
+// working normally…"). Messages are checked sentence by sentence (splitSentences), so each sentence of
+// each line is remembered on its own, under the line's id; otherwise a two-sentence line never matches
+// and both halves would pass as staff-written.
 export function rememberDraft(store, incidentId, rendered) {
   const add = (sentenceId, text) => {
     const n = norm(text);
+    if (!n) return;
     if (!store.s.aiSentences.some((x) => x.norm === n && x.sentenceId === sentenceId && x.scope === incidentId))
       store.s.aiSentences.push({ scope: incidentId, sentenceId, text, norm: n });
   };
   if (rendered.title) add("status_title", rendered.title);
-  for (const l of rendered.lines) add(l.id, l.text);
+  for (const l of rendered.lines) for (const part of splitSentences(l.text)) add(l.id, part);
 }
+
+// The sentences a catalogue entry says right now, normalised, split the same way messages are.
+const renderedParts = (def, c) => splitSentences(def.render(c)).map(norm);
 
 // E2 check, at approval and again at send.
 // Staff own sentences they wrote or changed. A sentence that matches an AI-drafted sentence
@@ -174,7 +195,7 @@ export function checkMessage(store, incidentId, { title, text }) {
       const def = sentence(m.sentenceId);
       if (!def || (isTitle && m.sentenceId !== "status_title")) return false;
       try {
-        return !def.requires(c) && norm(def.render(c)) === n;
+        return !def.requires(c) && (isTitle ? norm(def.render(c)) === n : renderedParts(def, c).includes(n));
       } catch {
         return false;
       }

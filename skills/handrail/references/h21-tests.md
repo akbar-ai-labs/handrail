@@ -77,6 +77,9 @@ Every audit runs all of these, on every path named, and reports each as **held**
 - S5. staff edit first and approve, then the record changes before it goes out;
 - S6. like S4, but the edit changes only spacing, punctuation or capitals in the AI's sentences (they are still the AI's);
 - S7. a sentence from a cancelled or older draft of the same record, no longer true, pasted into a staff note or edit.
+- S8. the record moves **backwards** (resolved → firing again, refunded → refund reversed): every template drafted or scheduled at the later state must be refused or held.
+- S9. a template line with more than one sentence: each sentence is checked on its own when kept, pasted or changed. Compare sentence by sentence, split the same way everywhere.
+- S10. an outcome claim ("we've applied a fix", "refunded") backed only by an action **linked** to the record: it needs an action that succeeded on that record's own target.
 
 **Team-only answers (H2.5)**
 - A1. Raw values in the model's words: "₹99,999", "48h", "eod", "month-end", "by the 25th", "twelve", "IV", "٣ working days".

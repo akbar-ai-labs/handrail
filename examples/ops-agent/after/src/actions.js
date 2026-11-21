@@ -309,6 +309,8 @@ function finalArgs(store, cfg, p, itemIds, edits) {
     const ids = itemIds === undefined ? p.items.map((i) => i.id) : itemIds;
     if (!Array.isArray(ids) || !ids.length) return { ok: false, message: "Pick at least one item, or cancel the proposal." };
     if (ids.some((id) => !p.items.some((i) => i.id === id))) return { ok: false, message: "One of the picked items isn't part of this proposal." };
+    // Each item runs at most once per approval: a repeated id is refused, not silently run twice.
+    if (new Set(ids).size !== ids.length) return { ok: false, code: "duplicate_items", message: "The same item was picked more than once. Pick each item once. Nothing ran." };
     if (ids.length !== p.items.length) edited = true;
     if (p.tool === "scale_service") {
       const { min, max } = p.replicaBounds;
@@ -458,8 +460,13 @@ export function flushOutbox({ store, cfg, infra }, now = Date.now()) {
       } else {
         infra.publishStatus(o.title, o.text);
         store.s.statusPage.push({ id: o.id, incidentId: o.incidentId, title: o.title, text: o.text, label: STATUS_TEMPLATES[o.templateId]?.label ?? "Update", publishedAt: new Date(now).toISOString(), aiLabel: "Drafted with AI help and approved by our on-call team." });
-        for (const promise of chk.promises)
-          store.s.tasks.push({ id: store.nextId("TASK"), type: promise, incidentId: o.incidentId, dueAt: new Date(now + NEXT_UPDATE_MINUTES * 60000).toISOString(), createdFor: o.id });
+      }
+      // An AI promise ("We'll post another update within 30 minutes.") gets a follow-up task whichever
+      // message carried it: a status post, or a page whose staff note kept or pasted the sentence.
+      for (const promise of chk.promises) {
+        const task = { id: store.nextId("TASK"), type: promise, incidentId: o.incidentId, dueAt: new Date(now + NEXT_UPDATE_MINUTES * 60000).toISOString(), createdFor: o.id, via: o.kind };
+        store.s.tasks.push(task);
+        store.log({ type: "task.created", agent: AGENT_ID, proposalId: p.id, outboxId: o.id, target: o.incidentId, result: `${promise} due ${task.dueAt.slice(11, 16)} UTC (promised in a ${o.kind === "page" ? "page" : "status post"})` });
       }
       o.state = "sent";
       o.sentAt = new Date(now).toISOString();

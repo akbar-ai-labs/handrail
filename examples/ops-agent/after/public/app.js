@@ -76,9 +76,11 @@ async function investigate(message, guidance) {
     $("#stop").textContent = "Stopping…";
     await api(`/api/runs/${runId}/stop`, {}).catch(() => {});
   };
+  // The run carries the incident picked next to the question, so rule-outs land on that incident.
+  const incidentId = $("#inc").value || undefined;
   let res;
   try {
-    res = await fetch("/api/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message, guidance }) });
+    res = await fetch("/api/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message, guidance, incidentId }) });
   } catch {
     $("#result").innerHTML = `<div class="box bad">I couldn't reach the ops agent server. Nothing was changed. <button onclick="location.reload()">Try again</button></div>`;
     return;
@@ -105,7 +107,7 @@ async function investigate(message, guidance) {
         if (ev.turn) $("#eta").textContent = `Turn ${ev.turn} of up to ${ev.of} · ${Math.round(ev.elapsedMs / 1000)} s · usually under a minute`;
         $("#steps").innerHTML = [...steps.values()].map((s) => `<li class="${esc(s.state)}">${esc(s.label)}${s.state === "running" ? "…" : s.state === "done" ? " ✓" : ` (${esc(s.state)})`}${s.note ? ` <span class="muted">${esc(s.note)}</span>` : ""}</li>`).join("");
       }
-      if (ev.type === "report") currentRun = { runId: ev.runId, report: ev.report, proposals: ev.proposals };
+      if (ev.type === "report") currentRun = { runId: ev.runId, report: ev.report, proposals: ev.proposals, incidentId };
       if (ev.type === "done") {
         $("#stop").remove();
         renderResult(ev);
@@ -169,7 +171,9 @@ function wireReport(runId) {
   document.querySelectorAll(".ruleout").forEach(
     (b) =>
       (b.onclick = async () => {
-        const inc = currentRun.proposals.find((p) => p.incidentId)?.incidentId ?? "INC-301";
+        // The incident this run was about, or the one its proposals name. Never a guess.
+        const inc = currentRun.incidentId ?? currentRun.proposals.find((p) => p.incidentId)?.incidentId;
+        if (!inc) return alert("This run wasn't about a particular incident. Pick the incident next to the question box and investigate again, then rule the cause out.");
         await api(`/api/incidents/${inc}/rule-out`, { kind: b.dataset.kind, target: b.dataset.target }).catch((e) => alert(e.message));
         b.replaceWith(Object.assign(document.createElement("span"), { className: "muted", textContent: `Ruled out on ${inc}. Later runs about ${inc} will leave it out.` }));
       }),
@@ -306,7 +310,7 @@ async function loadRecords() {
   $("#records").querySelectorAll("[data-inc]").forEach((b) => (b.onclick = async () => { await api(`/api/incidents/${b.dataset.inc}/state`, { state: b.dataset.state }).catch((e) => alert(e.message)); loadRecords(); }));
   $("#records").querySelectorAll("[data-alert]").forEach((b) => (b.onclick = async () => { await api(`/api/demo/alerts/${b.dataset.alert}/state`, { state: b.dataset.state }).catch((e) => alert(e.message)); loadRecords(); }));
   $("#records").querySelectorAll("[data-open]").forEach((b) => (b.onclick = async () => { await api("/api/incidents", { alertId: b.dataset.open, impact: "slow" }).catch((e) => alert(e.message)); loadRecords(); }));
-  $("#reset").onclick = async () => { if (confirm("Reset all demo data, history included?")) { await api("/api/demo/reset", {}); refreshAll(); } };
+  $("#reset").onclick = async () => { if (confirm("Reset the demo records to the start? The activity history is kept, and the reset is logged.")) { await api("/api/demo/reset", {}).catch((e) => alert(e.message)); refreshAll(); } };
 }
 
 async function loadFeedback() {
@@ -330,8 +334,19 @@ document.addEventListener("click", async (e) => {
 });
 $("#closeDrawer").onclick = () => ($("#drawer").style.display = "none");
 
+// Open incidents for the picker next to the question box.
+async function loadIncidentPicker() {
+  const d = await api("/api/records").catch(() => null);
+  const keep = $("#inc").value;
+  const open = (d?.incidents ?? []).filter((i) => !["resolved", "cancelled"].includes(i.state));
+  $("#inc").innerHTML = `<option value="">No incident yet</option>${open.map((i) => `<option value="${esc(i.id)}">${esc(i.id)} · ${esc(i.title)}</option>`).join("")}`;
+  if (open.some((i) => i.id === keep)) $("#inc").value = keep;
+  else if (open.length === 1) $("#inc").value = open[0].id;
+}
+
 async function refreshAll() {
   await loadHeader();
   loadPendingCount();
+  loadIncidentPicker();
 }
 refreshAll();
