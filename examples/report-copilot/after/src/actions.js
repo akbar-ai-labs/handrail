@@ -39,7 +39,8 @@ export function getConversation(ctx, userId) {
 }
 // Only an exact whole token the user typed counts as "from the user" ("c-anita" is not "c-anita-rao").
 function userTyped(conv, token) {
-  const re = new RegExp(`(^|[\\s,;:(\\[])${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s,;:.)\\]])`);
+  // A "." ends the id only when a space or the end follows: "c-ravi-kulkarni.old" is not "c-ravi-kulkarni".
+  const re = new RegExp(`(^|[\\s,;:(\\[])${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s,;:)\\]]|[.!?](?=\\s|$))`);
   return conv.userTexts.some((t) => re.test(t));
 }
 
@@ -121,9 +122,15 @@ function templateSentenceSet(render) {
 // A sentence staff kept word for word from an earlier version (ignoring spacing, punctuation, capitals)
 // is still the template's, so it must still be true now. Sentences copied from the AI's chat answers
 // are the AI's words and can't go out in a note.
-function noteProblems(ctx, user, seen, note, render) {
+function noteProblems(ctx, user, seenHere, note, render, reportId) {
   if (!note || !note.trim()) return [];
   const current = templateSentenceSet(render);
+  // Every template sentence shown for this report in any draft, cancelled or not (audit rc-a: a sentence
+  // copied from a cancelled earlier draft went out next to a total that was now complete).
+  const seen = new Set(seenHere);
+  for (const p of Object.values(ctx.store.get("proposals"))) {
+    if (p.args?.reportId === reportId) for (const s of p.seen ?? []) seen.add(s);
+  }
   const conv = getConversation(ctx, user.id);
   const problems = [];
   for (const s of splitSentences(note)) {
@@ -308,7 +315,7 @@ export function previewProposal(ctx, user, id, edits = {}) {
   preview.hash = render.hash;
   preview.report = { title: render.report.title, complete: render.report.complete };
   preview.changedSinceDraft = hashOf(render.report.lines) !== proposal.draftReportHash;
-  preview.problems = noteProblems(ctx, user, seen, args.note, render);
+  preview.problems = noteProblems(ctx, user, seen, args.note, render, args.reportId);
   return preview;
 }
 
@@ -324,7 +331,7 @@ export function approveProposal(ctx, user, id, { edits = {}, previewHash }) {
     throw new ActionError("changed_since_preview", "The report changed since you looked at it. Review the new version before sending.", 409);
   }
   const seen = new Set(proposal.seen);
-  const problems = noteProblems(ctx, user, seen, args.note, render);
+  const problems = noteProblems(ctx, user, seen, args.note, render, args.reportId);
   if (problems.length) throw new ActionError("note_problem", problems[0].message, 422, { problems });
 
   const approval = {
@@ -405,7 +412,7 @@ export function processDueShares(ctx) {
       block("blocked", "changed", "Not sent: the report changed after you approved it. Review the new version and approve again.");
       continue;
     }
-    const problems = noteProblems(ctx, user, new Set(share.seen), share.args.note, render);
+    const problems = noteProblems(ctx, user, new Set(share.seen), share.args.note, render, share.args.reportId);
     if (problems.length) {
       block("blocked", "note_problem", `Not sent: ${problems[0].message}`);
       continue;

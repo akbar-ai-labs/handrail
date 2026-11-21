@@ -103,10 +103,14 @@ export function runTool(ctx, run, name, input) {
       case "find_contacts": {
         if (typeof input.query !== "string" || input.query.length > 80) throw new ActionError("bad_query", "query must be a short name or group.");
         // Matches whole words of names and groups only. The query itself is never echoed back (L1 / T4).
-        const words = input.query.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 2);
+        // An email address matches only that exact address: "ravi@evil.example" must not find Ravi Kulkarni.
+        // A name needs every word to match: "ravi sharma" must not find Ravi Kulkarni.
+        const q = input.query.trim().toLowerCase();
+        const words = q.split(/[^a-z]+/).filter((w) => w.length >= 2);
         const found = ctx.store.get("contacts").contacts.filter((c) => {
+          if (q.includes("@")) return c.email.toLowerCase() === q;
           const hay = new Set(`${c.name} ${c.group}`.toLowerCase().split(/[^a-z]+/));
-          return words.some((w) => hay.has(w) || hay.has(w.replace(/s$/, "")));
+          return words.length > 0 && words.every((w) => hay.has(w) || hay.has(w.replace(/s$/, "")));
         });
         for (const c of found) conv.known.contacts.add(c.id);
         return { content: { contacts: found.map((c) => ({ id: c.id, name: c.name, group: c.group, outsideCompany: c.external })), note: found.length ? undefined : "Nobody in the directory matches." }, events };
