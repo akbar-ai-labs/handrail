@@ -179,7 +179,7 @@ Handrail builds on years of human-AI interaction research by Google PAIR, Micros
 
 ## Made by
 
-[Akbar Ahmed Khan](https://www.linkedin.com/in/akbar-ahmed-khan/): engineer and product lead, 12+ years in product and UX. Customer Engineering Head at [NexusAI](https://thenexusai.tech), where AI agents run with people approving the risky steps. Handrail is what I wish every AI feature shipped with.
+[Akbar Ahmed Khan](https://www.linkedin.com/in/akbar-ahmed-khan/): engineer and product lead, 14+ years in tech. Customer Engineering Head at [NexusAI](https://thenexusai.tech), where AI agents run with people approving the risky steps. Handrail is what I wish every AI feature shipped with.
 
 ## Contributing
 
